@@ -90,7 +90,9 @@ export function formatDoctorPretty(report: DoctorReport): string {
     const state = a.available ? 'READY' : 'MISSING';
     const scope = a.applicable ? a.importance.toUpperCase() : 'N/A';
     const ver = a.version ? ` (${a.version})` : '';
-    lines.push(`  [${state.padEnd(7)}] ${a.id.padEnd(10)} ${scope.padEnd(11)} ${a.executionClass.padEnd(13)} ${a.resolvedPath ?? 'not found'}${ver}`);
+    lines.push(
+      `  [${state.padEnd(7)}] ${a.id.padEnd(13)} ${scope.padEnd(11)} ${a.license.padEnd(28)} ${a.resolvedPath ?? 'not found'}${ver}`
+    );
   }
   lines.push('');
   if (report.requiredMissing.length > 0) {

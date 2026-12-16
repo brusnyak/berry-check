@@ -11,6 +11,10 @@ export type OutputFormat = 'pretty' | 'json' | 'markdown' | 'sarif';
 
 export type ExecutionClass = 'static-read' | 'code-exec' | 'network-probe';
 
+export type LicenseTier = 'permissive' | 'copyleft-cli' | 'source-available-local-only';
+
+export type LicensePolicy = 'local-byo' | 'oss-only';
+
 export type SurfaceName =
   | 'billing'
   | 'aiLlm'
@@ -76,6 +80,8 @@ export interface BerryConfig {
   version?: string;
   failOn?: Exclude<Severity, 'warning'>;
   strict?: boolean;
+  licensePolicy?: LicensePolicy;
+  allowNpx?: boolean;
   ignore?: string[];
   timeouts?: Record<string, number>;
   adapters?: Record<string, boolean>;
@@ -86,23 +92,44 @@ export interface BerryConfig {
 }
 
 export interface CliOptions {
-  command: 'scan' | 'doctor' | 'init' | 'help' | 'version';
+  command: 'scan' | 'doctor' | 'init' | 'explain' | 'rules' | 'adapters' | 'help' | 'version';
   targetDir: string;
+  explainRuleId?: string;
   scope: 'diff' | 'full';
   failOn: Exclude<Severity, 'warning'>;
   format: OutputFormat;
   strict: boolean;
   exec: boolean;
+  allowNpx: boolean;
+  ossOnly: boolean;
   auditPack: boolean;
   auditPackDir: string;
   aiReview: boolean;
   quiet: boolean;
 }
 
+export interface AdapterCatalogEntry {
+  id: string;
+  name: string;
+  binary: string;
+  repo: string;
+  license: string;
+  licenseTier: LicenseTier;
+  saasAllowed: boolean;
+  domain: string;
+  outputFlags: string;
+  executionClass: ExecutionClass;
+  supportsDiff: boolean;
+  implemented: boolean;
+  notes: string;
+}
+
 export interface AdapterStatus {
   id: string;
   name: string;
   binary: string;
+  license: string;
+  licenseTier: LicenseTier;
   available: boolean;
   resolvedPath?: string;
   version?: string;
@@ -115,16 +142,29 @@ export interface AdapterStatus {
   findingsCount?: number;
 }
 
+export interface CategoryScore {
+  category: string;
+  score: number | null;
+  status: 'clean' | 'findings' | 'n/a' | 'not assessed';
+  findingsCount: number;
+  blockingCount: number;
+}
+
 export interface ScanReport {
   tool: 'berry-check';
   version: string;
   timestamp: string;
+  durationMs: number;
   targetDir: string;
   scope: 'diff' | 'full';
   failOn: Exclude<Severity, 'warning'>;
   strict: boolean;
+  licensePolicy: LicensePolicy;
   verdict: Verdict;
   exitCode: 0 | 1 | 2;
+  overallScore: number;
+  assessedCategoriesCount: number;
+  totalCategoriesCount: number;
   capabilities: {
     isGitRepo: boolean;
     languages: string[];
@@ -132,6 +172,7 @@ export interface ScanReport {
     activeSurfaces: Record<SurfaceName, string[]>;
     filesScanned: number;
   };
+  categories: CategoryScore[];
   adapters: AdapterStatus[];
   summary: {
     totalFindings: number;
@@ -158,6 +199,8 @@ export interface AdapterDescriptor {
   id: string;
   name: string;
   binary: string;
+  license: string;
+  licenseTier: LicenseTier;
   executionClass: ExecutionClass;
   supportsDiff: boolean;
   defaultTimeoutMs: number;

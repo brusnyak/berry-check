@@ -7,26 +7,33 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
 import {
+  ADAPTER_CATALOG,
   BERRYCHECK_VERSION,
+  explainRule,
+  formatAdapterCatalogPretty,
   formatDoctorPretty,
   formatJsonReport,
   formatMarkdownReport,
   formatPrettyReport,
+  formatRulesListPretty,
   formatSarifReport,
   initConfigFile,
   runDoctor,
   runScan,
 } from './index.ts';
-import type { CliOptions, OutputFormat, Severity } from './types.ts';
+import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
 
 dotenv.config({ quiet: true });
 
 const HELP_TEXT = `
-berry-check v${BERRYCHECK_VERSION} — Multi-language technical, AI/MCP & business readiness ship gate
+berry-check v${BERRYCHECK_VERSION} — Multi-language code governance, AI/MCP & business readiness ship gate
 
 Usage:
   npx berry-check [path] [options]
   npx berry-check doctor [path] [--format json|pretty]
+  npx berry-check explain <rule-id>
+  npx berry-check rules [--format json|pretty]
+  npx berry-check adapters [--oss-only] [--format json|pretty]
   npx berry-check init [path]
 
 Options:
@@ -36,6 +43,8 @@ Options:
   --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
   --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
   --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo)
+  --allow-npx              Allow running missing JS adapters like ai-shipcheck via npx --yes
+  --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
   --quiet                  Suppress output; rely on exit code
@@ -52,54 +61,65 @@ function parseArgs(argv: string[]): CliOptions {
   const args = [...argv];
   let command: CliOptions['command'] = 'scan';
   let targetDir = '.';
+  let explainRuleId: string | undefined;
   let scope: 'diff' | 'full' = 'diff';
   let failOn: Exclude<Severity, 'warning'> = 'high';
   let format: OutputFormat = 'pretty';
   let strict = false;
   let exec = false;
+  let allowNpx = false;
+  let ossOnly = false;
   let auditPack = false;
   let auditPackDir = '.berrycheck';
   let aiReview = false;
   let quiet = false;
 
+  const baseOpts = () => ({
+    command,
+    targetDir,
+    explainRuleId,
+    scope,
+    failOn,
+    format,
+    strict,
+    exec,
+    allowNpx,
+    ossOnly,
+    auditPack,
+    auditPackDir,
+    aiReview,
+    quiet,
+  });
+
   if (args[0] === '--help' || args[0] === '-h') {
-    return {
-      command: 'help',
-      targetDir,
-      scope,
-      failOn,
-      format,
-      strict,
-      exec,
-      auditPack,
-      auditPackDir,
-      aiReview,
-      quiet,
-    };
+    command = 'help';
+    return baseOpts();
   }
   if (args[0] === '--version' || args[0] === '-v') {
-    return {
-      command: 'version',
-      targetDir,
-      scope,
-      failOn,
-      format,
-      strict,
-      exec,
-      auditPack,
-      auditPackDir,
-      aiReview,
-      quiet,
-    };
+    command = 'version';
+    return baseOpts();
   }
 
   let idx = 0;
-  if (args[0] === 'doctor' || args[0] === 'init' || args[0] === 'scan') {
+  if (
+    args[0] === 'doctor' ||
+    args[0] === 'init' ||
+    args[0] === 'scan' ||
+    args[0] === 'explain' ||
+    args[0] === 'rules' ||
+    args[0] === 'adapters'
+  ) {
     command = args[0];
     idx = 1;
   }
 
-  if (args[idx] && !args[idx].startsWith('-')) {
+  if (command === 'explain') {
+    if (!args[idx] || args[idx].startsWith('-')) {
+      throw new Error('Missing <rule-id>. Usage: berry-check explain <rule-id>');
+    }
+    explainRuleId = args[idx];
+    idx++;
+  } else if (args[idx] && !args[idx].startsWith('-')) {
     targetDir = args[idx];
     idx++;
   }
@@ -122,6 +142,10 @@ function parseArgs(argv: string[]): CliOptions {
       strict = true;
     } else if (arg === '--exec') {
       exec = true;
+    } else if (arg === '--allow-npx') {
+      allowNpx = true;
+    } else if (arg === '--oss-only') {
+      ossOnly = true;
     } else if (arg === '--ai-review') {
       aiReview = true;
     } else if (arg === '--quiet') {
@@ -150,19 +174,7 @@ function parseArgs(argv: string[]): CliOptions {
     }
   }
 
-  return {
-    command,
-    targetDir,
-    scope,
-    failOn,
-    format,
-    strict,
-    exec,
-    auditPack,
-    auditPackDir,
-    aiReview,
-    quiet,
-  };
+  return baseOpts();
 }
 
 async function main(): Promise<void> {
@@ -182,6 +194,26 @@ async function main(): Promise<void> {
 
   if (options.command === 'version') {
     console.log(BERRYCHECK_VERSION);
+    process.exit(0);
+  }
+
+  if (options.command === 'explain') {
+    console.log(explainRule(options.explainRuleId ?? ''));
+    process.exit(0);
+  }
+
+  if (options.command === 'rules') {
+    console.log(formatRulesListPretty());
+    process.exit(0);
+  }
+
+  if (options.command === 'adapters') {
+    const policy: LicensePolicy = options.ossOnly ? 'oss-only' : 'local-byo';
+    if (options.format === 'json') {
+      console.log(JSON.stringify({ licensePolicy: policy, adapters: ADAPTER_CATALOG }, null, 2));
+    } else {
+      console.log(formatAdapterCatalogPretty(policy));
+    }
     process.exit(0);
   }
 

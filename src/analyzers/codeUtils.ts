@@ -25,3 +25,32 @@ export function stripCommentsAndRegexLiterals(source: string): string {
     .map((line) => maskNonCodeTokens(line))
     .join('\n');
 }
+
+/**
+ * Matches `success_url: "http://localhost..."` or `redirect_uri = 'http://127.0.0.1...'`
+ * only when the key itself is outside surrounding string quotes or comments.
+ */
+export function hasHardcodedLocalhostAssignment(line: string): boolean {
+  const trimmed = line.trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('*') ||
+    trimmed.startsWith('/*') ||
+    trimmed.startsWith('if (') ||
+    /test\s*\(/.test(trimmed)
+  ) {
+    return false;
+  }
+  const masked = maskNonCodeTokens(line);
+  const keyPattern =
+    /(?:^|[\s{,(])(?:success_url|cancel_url|redirect_uri|callbackUrl|return_url|canonical)\s*[:=]\s*(?:""|''|``)/i;
+  if (!keyPattern.test(masked)) {
+    return false;
+  }
+  return /(?:success_url|cancel_url|redirect_uri|callbackUrl|return_url|canonical)\s*[:=]\s*['"`]https?:\/\/(?:localhost|127\.0\.0\.1)/i.test(
+    line
+  );
+}
+

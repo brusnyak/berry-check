@@ -5,7 +5,7 @@
 
 import path from 'node:path';
 import { safeReadText } from '../context.ts';
-import { maskNonCodeTokens } from './codeUtils.ts';
+import { hasHardcodedLocalhostAssignment, maskNonCodeTokens } from './codeUtils.ts';
 import type { CapabilityGraph, Finding } from '../types.ts';
 
 export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[] {
@@ -29,7 +29,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
           ruleId: 'berry:db-missing-rls',
           title: `SQL migration creates "${sensitiveTable[1]}" without Row Level Security (RLS)`,
           description: `Migration ${rel} creates tenant/user table "${sensitiveTable[1]}" without enabling ROW LEVEL SECURITY.`,
-          category: 'Database & Multi-Tenancy',
+          category: 'Database & Data Safety',
           severity: 'high',
           confidence: 0.88,
           path: rel,
@@ -110,19 +110,13 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
           });
         }
 
-        if (
-          /(?:success_url|cancel_url|redirect_uri|callbackUrl|return_url|canonical)\s*[:=]\s*['"`]https?:\/\/(?:localhost|127\.0\.0\.1)/i.test(
-            l
-          ) &&
-          !l.trim().startsWith('if (') &&
-          !/test\s*\(/.test(l)
-        ) {
+        if (hasHardcodedLocalhostAssignment(l)) {
           findings.push({
             id: `OPS-003-${rel}:${i + 1}`,
             ruleId: 'berry:ops-hardcoded-localhost-url',
             title: 'Hardcoded localhost URL in billing/OAuth callback or canonical link',
             description: `Hardcoded localhost URL at ${rel}:${i + 1} will break checkout redirects or OAuth logins in staging/production.`,
-            category: 'Launch & Operations',
+            category: 'Operations & Distribution',
             severity: 'high',
             confidence: 0.9,
             path: rel,
@@ -150,7 +144,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
           ruleId: 'berry:web-robots-api-exposed',
           title: 'robots.txt does not disallow /api routes',
           description: `${robotsPath} does not disallow /api, allowing crawlers to hit API endpoints.`,
-          category: 'Launch & Operations',
+          category: 'Operations & Distribution',
           severity: 'low',
           confidence: 0.75,
           path: robotsPath,
@@ -174,7 +168,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
         ruleId: 'berry:pkg-missing-files-allowlist',
         title: 'npm package lacks "files" allowlist or .npmignore',
         description: 'Publishing without a "files" allowlist in package.json risks bundling local artifacts, tests, or sensitive files into the npm tarball.',
-        category: 'Package & Distribution Hygiene',
+        category: 'Operations & Distribution',
         severity: 'medium',
         confidence: 0.9,
         path: 'package.json',
@@ -193,7 +187,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
         ruleId: 'berry:pkg-missing-license',
         title: 'Package missing LICENSE file',
         description: 'No LICENSE file detected at repository root.',
-        category: 'Package & Distribution Hygiene',
+        category: 'Operations & Distribution',
         severity: 'low',
         confidence: 0.95,
         path: 'package.json',

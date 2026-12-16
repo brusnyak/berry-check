@@ -11,11 +11,13 @@ import { loadConfig } from './config.ts';
 import { buildCapabilityGraph } from './context.ts';
 import { deduplicateFindings, deduplicateUnverified } from './dedup.ts';
 import { evaluateGate } from './gate.ts';
-import type { CliOptions, ScanReport, SurfaceName } from './types.ts';
+import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
 export const BERRYCHECK_VERSION = '0.1.0';
 
 export * from './types.ts';
+export { ADAPTER_CATALOG, formatAdapterCatalogPretty } from './adapters/catalog.ts';
+export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
 export { runDoctor, formatDoctorPretty } from './doctor.ts';
 export { initConfigFile, loadConfig } from './config.ts';
 export {
@@ -26,6 +28,7 @@ export {
 } from './reporters.ts';
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {
+  const startedAt = Date.now();
   const rootDir = path.resolve(options.targetDir);
   const { config, error } = loadConfig(rootDir);
   if (error) {
@@ -34,6 +37,9 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
 
   const failOn = options.failOn ?? config.failOn ?? 'high';
   const strict = options.strict || Boolean(config.strict);
+  const licensePolicy: LicensePolicy = options.ossOnly
+    ? 'oss-only'
+    : config.licensePolicy ?? 'local-byo';
 
   const graph = await buildCapabilityGraph(rootDir, options.scope, config);
 
@@ -51,7 +57,14 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     ...nativeRes.unverifiedChecks,
   ]);
 
-  const gate = evaluateGate(findings, unverifiedChecks, failOn, strict);
+  const gate = evaluateGate(
+    findings,
+    unverifiedChecks,
+    failOn,
+    strict,
+    graph,
+    externalRes.statuses
+  );
 
   const activeSurfaces = {} as Record<SurfaceName, string[]>;
   for (const [k, v] of Object.entries(graph.surfaces)) {
@@ -76,12 +89,17 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     tool: 'berry-check',
     version: BERRYCHECK_VERSION,
     timestamp: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
     targetDir: rootDir,
     scope: options.scope,
     failOn,
     strict,
+    licensePolicy,
     verdict: gate.verdict,
     exitCode: gate.exitCode,
+    overallScore: gate.overallScore,
+    assessedCategoriesCount: gate.assessedCategoriesCount,
+    totalCategoriesCount: gate.categories.length,
     capabilities: {
       isGitRepo: graph.isGitRepo,
       languages: graph.languages,
@@ -89,6 +107,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       activeSurfaces,
       filesScanned: graph.targetFiles.length,
     },
+    categories: gate.categories,
     adapters: externalRes.statuses,
     summary: {
       totalFindings: findings.length,

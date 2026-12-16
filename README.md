@@ -1,19 +1,132 @@
-# berry-check
+<h1 align="center">BerryCheck</h1>
 
-Multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI.
+<p align="center"><strong>Multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI.</strong></p>
 
-## Quick Start
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache-2.0"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >=20"></a>
+  <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-13%20integrated-emerald.svg" alt="Adapters"></a>
+</p>
 
 ```bash
+# Run directly from GitHub (builds automatically via npm prepare)
+npx github:<your-org>/berry-check .
+
+# Or once linked / published to npm
 npx berry-check .
-npx berry-check doctor
-npx berry-check . --full --format json
-npx berry-check . --audit-pack
-npx berry-check . --audit-pack --ai-review
 ```
 
-## Exit Codes
+**Local-first · No code upload by default · Safe static default (`--exec` opt-in) · Multi-language**
 
-- `0`: `GO` or `CONDITIONAL GO` (unless `--strict` is set)
-- `1`: `NO-GO` (findings >= `--fail-on`, or `CONDITIONAL GO` with `--strict`)
-- `2`: Configuration, argument, or runtime error
+---
+
+```text
+    NO-GO    68/100 across 7/9 assessed categories    my-ai-saas
+
+  Detected: express, typescript, python · surfaces: billing, aiLlm, mcp, authDb
+  Assessed: 24 files (--full) in 42 ms · 6 unverified · policy: local-byo
+  Adapters: ai-shipcheck, ruff, gitleaks, tsc
+
+  Security & Secrets           ██████████░░░░░░   65  1 finding
+  Auth & Access Control        ████████████████  100  clean
+  Database & Data Safety       ████████████░░░░   80  1 finding
+  Billing & Revenue Integrity  ████░░░░░░░░░░░░   25  3 findings
+  AI Cost & Agent Safety       ██████░░░░░░░░░░   40  2 findings
+  MCP & Tool Boundaries        ██████████░░░░░░   60  2 findings
+  Reliability & Tests          ████████████████  100  clean
+  Privacy & Compliance         ················   n/a
+  Operations & Distribution    ················   n/a
+
+  Findings
+
+  HIGH Billing webhook handler lacks event-ID idempotency deduplication
+    server.ts:1
+    Payment providers guarantee at-least-once webhook delivery. No event.id inbox table or
+    idempotency guard was detected.
+    Fix: Record processed event.id values in a unique DB constraint (INSERT ... ON CONFLICT DO NOTHING).
+    berry:billing-missing-idempotency · confidence medium · via berry-check · berry-check explain berry:billing-missing-idempotency
+```
+
+## Why BerryCheck
+
+Existing scanners cover isolated slices: `ai-shipcheck` excels at JS/TS lexical rules, `ruff` at Python, `gitleaks` at secrets, and `promptfoo`/`garak` at LLM probing. None of them tie **multi-language technical checks** together with **AI unit-economics ("denial of wallet"), MCP server hygiene, and real-world revenue/compliance readiness** in one deterministic ship gate.
+
+BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer**:
+
+1. **Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
+2. **Orchestrates Real External Binaries**: Safely runs installed tools (`ai-shipcheck`, `ruff`, `gitleaks`, `opengrep`, `osv-scanner`, `trivy`, `tsc`, `npm audit`, plus opt-in `--exec` for `pytest`, `promptfoo`, `garak`, and local-BYO `semgrep`/`bearer`) via `execFile` with strict timeouts.
+3. **Never Fakes Missing Tools**: Skipped external scanners and non-static invariants are surfaced explicitly in structured `unverifiedChecks` (`check`, `reason`, `howToVerify`).
+4. **Adds Native Business, AI & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
+5. **Emits Bounded `--audit-pack` Bundles**: Offline slice extraction (`.berrycheck/audit-pack.json` and `.berrycheck/audit-pack.md`) for coding agents, with optional `--ai-review` via Gemini.
+
+## Nine Standardized Categories
+
+| Category | What Is Checked |
+| :--- | :--- |
+| **Security & Secrets** | Hardcoded credentials (`gitleaks`, `ruff S105`), CVEs (`trivy`, `osv-scanner`, `npm audit`), SAST (`opengrep`, `semgrep`, `ai-shipcheck`) |
+| **Auth & Access Control** | Unprotected routes, exposed service-role keys (`ai-shipcheck`), session & webhook signature checks |
+| **Database & Data Safety** | Tables missing Row Level Security (`ENABLE ROW LEVEL SECURITY`), unbounded mutations (`ai-shipcheck`) |
+| **Billing & Revenue Integrity** | Unsigned webhooks, `express.json()` mounted before raw-body verification, missing `event.id` idempotency, incomplete subscription lifecycle, client-trusted pricing |
+| **AI Cost & Agent Safety** | Missing `max_tokens`/`max_output_tokens`, unthrottled AI routes, unbounded agent tool loops, unsafe `eval`/`exec` output sinks, prompt PII logging, `promptfoo`/`garak` |
+| **MCP & Tool Boundaries** | `stdio` `console.log`/`print` JSON-RPC corruption, `server.json` reverse-DNS/SemVer/`isSecret` checks, unauthenticated `0.0.0.0` binds |
+| **Reliability & Tests** | `tsc --noEmit`, `ruff` `B`/`ASYNC` rules, `pytest` (`--exec`), test & error-handling checks |
+| **Privacy & Compliance** | Missing account/data deletion pathway alongside user registration, Sentry `sendDefaultPii: true`, `bearer` dataflow tracking |
+| **Operations & Distribution** | Hardcoded `localhost` OAuth/Stripe callbacks, `robots.txt` `/api` exposure, npm `files` allowlist & `LICENSE` |
+
+## Usage
+
+```bash
+npx berry-check .                        # Diff-scoped static scan (default)
+npx berry-check . --full                 # Full repository scan
+npx berry-check . --allow-npx            # Auto-run missing JS adapters like ai-shipcheck via npx
+npx berry-check . --oss-only             # Skip source-available tools (Semgrep Rules v1.0, Bearer ELv2)
+npx berry-check . --exec                 # Enable code-executing / network-probing adapters (pytest, promptfoo)
+npx berry-check . --strict               # Exit 1 on CONDITIONAL GO (warnings or unverifiedChecks)
+npx berry-check . --format json          # Also: pretty | markdown | sarif
+npx berry-check . --audit-pack           # Write bounded offline bundle to .berrycheck/
+npx berry-check . --audit-pack --ai-review  # Opt-in Gemini review (requires GEMINI_API_KEY)
+
+npx berry-check doctor                   # Check PATH/venv binaries, versions & licenses
+npx berry-check adapters                 # Print adaptive adapter & license compatibility matrix
+npx berry-check rules                    # List all native BerryCheck rules
+npx berry-check explain <rule-id>        # Show why a rule matters and how to fix it
+npx berry-check init                     # Create starter .berrycheck.json
+```
+
+### Exit Codes
+
+- `0`: `GO`, or `CONDITIONAL GO` (warnings or `unverifiedChecks` present, unless `--strict` is passed).
+- `1`: `NO-GO` (one or more findings $\ge$ `--fail-on`, or `CONDITIONAL GO` with `--strict`).
+- `2`: Invalid CLI arguments, malformed `.berrycheck.json`, or runtime error.
+
+## Running Directly from GitHub
+
+BerryCheck includes a `"prepare": "npm run build"` script and `esbuild` in `devDependencies`. When someone runs:
+
+```bash
+npx github:<your-org>/berry-check .
+```
+
+npm downloads the repository, installs build tools in an isolated cache, runs `npm run build` to produce `dist/cli.js`, and executes it immediately—no committed `dist/` folder required.
+
+For local development:
+
+```bash
+npm install
+npm run build
+npm link
+berry-check doctor
+```
+
+## Documentation
+
+| Document | Contents |
+| :--- | :--- |
+| [Adaptive Adapter & License Matrix](docs/ADAPTERS.md) | All integrated & candidate tools, licenses (`MIT`, `Apache-2.0`, `LGPL-2.1`, `ELv2`), and policy rules |
+| [CLI Reference](docs/CLI.md) | Complete command-line flags, `.berrycheck.json` schema, and exit code contract |
+| [Native Rules Catalog](docs/RULES.md) | Detailed documentation for Billing, AI/LLM, MCP, Database, Privacy, and Package rules |
+| [Architecture](docs/ARCHITECTURE.md) | Capability graph, subprocess isolation, deduplication, and bounded `--audit-pack` |
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

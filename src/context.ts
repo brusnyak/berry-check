@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { DEFAULT_IGNORE_DIRS } from './config.ts';
+import { stripCommentsAndRegexLiterals } from './analyzers/codeUtils.ts';
 import type { BerryConfig, CapabilityGraph, SurfaceName, SurfaceSignal } from './types.ts';
 
 const execFileAsync = promisify(execFile);
@@ -308,23 +309,23 @@ export async function buildCapabilityGraph(
     if (!raw) continue;
     const isSql = rel.endsWith('.sql');
     if (!isSql) {
+      const masked = stripCommentsAndRegexLiterals(raw);
       if (
-        /(?:from\s+['"]stripe['"]|import\s+stripe|new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\()/i.test(raw) &&
-        !/\.test\(/.test(raw.slice(Math.max(0, raw.search(/constructEvent/i) - 40), raw.search(/constructEvent/i) + 40))
+        /^\s*(?:import\b.*['"]stripe['"]|import\s+stripe\b|from\s+stripe\b)/m.test(raw) ||
+        /new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\(/.test(masked)
       ) {
         if (surfaces.billing.evidence.length < 5) surfaces.billing.evidence.push(`code:${rel}`);
       }
       if (
-        /(?:from\s+['"](?:@google\/genai|openai|@anthropic-ai\/sdk)['"]|import\s+(?:openai|anthropic)\b|from\s+google\s+import\s+genai)/i.test(
+        /^\s*(?:import\b.*['"](?:@google\/genai|openai|@anthropic-ai\/sdk)['"]|import\s+(?:openai|anthropic)\b|from\s+google\s+import\s+genai)/m.test(
           raw
         )
       ) {
         if (surfaces.aiLlm.evidence.length < 5) surfaces.aiLlm.evidence.push(`code:${rel}`);
       }
       if (
-        /(?:from\s+['"]@modelcontextprotocol\/sdk|new\s+(?:McpServer|StdioServerTransport)\s*\(|FastMCP\s*\()/i.test(
-          raw
-        )
+        /^\s*(?:import\b.*['"]@modelcontextprotocol\/sdk|from\s+(?:mcp|fastmcp)\b)/m.test(raw) ||
+        /new\s+(?:McpServer|StdioServerTransport)\s*\(|FastMCP\s*\(/.test(masked)
       ) {
         if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`code:${rel}`);
       }

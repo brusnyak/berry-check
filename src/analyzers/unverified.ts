@@ -37,7 +37,7 @@ export function collectBaselineUnverifiedChecks(
     checks.push({
       id: 'UNV-DB-APPLIED-RLS',
       check: 'Live Database Row-Level Security & Migration Rollback',
-      category: 'Database & Multi-Tenancy',
+      category: 'Database & Data Safety',
       reason: 'Static SQL inspection cannot verify that RLS policies are applied and enforce cross-tenant isolation in the live database.',
       howToVerify: 'Execute cross-tenant integration tests with two distinct user JWTs against staging Postgres/Supabase.',
       source: 'surface:authDb',
@@ -48,7 +48,7 @@ export function collectBaselineUnverifiedChecks(
     checks.push({
       id: 'UNV-AI-RUNTIME-ABUSE',
       check: 'Live LLM Rate-Limit Enforcement & Spend Alerting',
-      category: 'AI Unit Economics & Safety',
+      category: 'AI Cost & Agent Safety',
       reason: 'Static analysis cannot verify provider billing hard-caps or Redis/edge rate-limiter enforcement under concurrent load.',
       howToVerify: 'Verify hard monthly spend limits in OpenAI/Anthropic/Google Cloud console and load-test AI route rate-limiters.',
       source: 'surface:aiLlm',
