@@ -5,18 +5,18 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache-2.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >=20"></a>
-  <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-13%20integrated-emerald.svg" alt="Adapters"></a>
+  <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-18%20integrated-emerald.svg" alt="Adapters"></a>
 </p>
 
 ```bash
 # Run directly from GitHub (builds automatically via npm prepare)
 npx github:<your-org>/berry-check .
 
-# Or once linked / published to npm
+# Or via npm (includes ai-shipcheck out of the box on Node >= 22)
 npx berry-check .
 ```
 
-**Local-first · No code upload by default · Safe static default (`--exec` opt-in) · Multi-language**
+**Local-first · Stack-driven routing · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, AI & MCP**
 
 ---
 
@@ -24,7 +24,7 @@ npx berry-check .
     NO-GO    68/100 across 7/9 assessed categories    my-ai-saas
 
   Detected: express, typescript, python · surfaces: billing, aiLlm, mcp, authDb
-  Assessed: 24 files (--full) in 42 ms · 6 unverified · policy: local-byo
+  Assessed: 24 files (--full) in 42 ms · 0 unverified · policy: local-byo
   Adapters: ai-shipcheck, ruff, gitleaks, tsc
 
   Security & Secrets           ██████████░░░░░░   65  1 finding
@@ -49,36 +49,38 @@ npx berry-check .
 
 ## Why BerryCheck
 
-Existing scanners cover isolated slices: `ai-shipcheck` excels at JS/TS lexical rules, `ruff` at Python, `gitleaks` at secrets, and `promptfoo`/`garak` at LLM probing. None of them tie **multi-language technical checks** together with **AI unit-economics ("denial of wallet"), MCP server hygiene, and real-world revenue/compliance readiness** in one deterministic ship gate.
+Existing scanners cover isolated slices: `ai-shipcheck` excels at JS/TS rules, `ruff` & `pip-audit` at Python, `govulncheck` & `gosec` at Go, `gitleaks` at secrets, and `promptfoo`/`garak` at LLM probing. None of them tie **multi-language technical checks** together with **AI unit-economics ("denial of wallet"), MCP server hygiene, and real-world revenue/compliance readiness** in one deterministic ship gate.
 
 BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer**:
 
-1. **Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
-2. **Orchestrates Real External Binaries**: Safely runs installed tools (`ai-shipcheck`, `ruff`, `gitleaks`, `opengrep`, `osv-scanner`, `trivy`, `tsc`, `npm audit`, plus opt-in `--exec` for `pytest`, `promptfoo`, `garak`, and local-BYO `semgrep`/`bearer`) via `execFile` with strict timeouts.
-3. **Never Fakes Missing Tools**: Skipped external scanners and non-static invariants are surfaced explicitly in structured `unverifiedChecks` (`check`, `reason`, `howToVerify`).
-4. **Adds Native Business, AI & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
+1. **Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, containers/IaC, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
+2. **Deterministic Stack-Driven Tool Selection**: Automatically picks the right tools for your project (`ai-shipcheck`, `tsc`, `npm-audit`, `pnpm-audit`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `gitleaks`, `opengrep`, `osv-scanner`, `trivy`, `mcp-scan`, plus `--exec` for `pytest`, `promptfoo`, `garak`, and local-BYO `semgrep`/`bearer`) via `execFile` with strict timeouts—without nagging about unrelated languages or redundant scanners.
+3. **Honest Category Scoring**: Categories with zero executed checks are reported as `not assessed` (never faked as `100 clean`), missing stack-relevant tools appear in `unverifiedChecks`, and non-static production checks appear as non-blocking `runtimeReminders`.
+4. **Adds Native Business, AI, Auth & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, weak JWT fallbacks, wildcard CORS with credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
 5. **Emits Bounded `--audit-pack` Bundles**: Offline slice extraction (`.berrycheck/audit-pack.json` and `.berrycheck/audit-pack.md`) for coding agents, with optional `--ai-review` via Gemini.
 
 ## Nine Standardized Categories
 
 | Category | What Is Checked |
 | :--- | :--- |
-| **Security & Secrets** | Hardcoded credentials (`gitleaks`, `ruff S105`), CVEs (`trivy`, `osv-scanner`, `npm audit`), SAST (`opengrep`, `semgrep`, `ai-shipcheck`) |
-| **Auth & Access Control** | Unprotected routes, exposed service-role keys (`ai-shipcheck`), session & webhook signature checks |
-| **Database & Data Safety** | Tables missing Row Level Security (`ENABLE ROW LEVEL SECURITY`), unbounded mutations (`ai-shipcheck`) |
+| **Security & Secrets** | Hardcoded credentials (`gitleaks`, `ruff S105`, `gosec`), CVEs (`npm audit`, `pnpm audit`, `pip-audit`, `govulncheck`, `trivy`, `osv-scanner`), SAST (`opengrep`, `semgrep`, `ai-shipcheck`) |
+| **Auth & Access Control** | Hardcoded/fallback JWT secrets, wildcard CORS + credentials, disabled TLS verification, unprotected routes (`ai-shipcheck`, `opengrep`, `gosec`) |
+| **Database & Data Safety** | Tables missing Row Level Security (`ENABLE ROW LEVEL SECURITY`), unbounded mutations (`ai-shipcheck`), SQLi (`gosec G201/G202`) |
 | **Billing & Revenue Integrity** | Unsigned webhooks, `express.json()` mounted before raw-body verification, missing `event.id` idempotency, incomplete subscription lifecycle, client-trusted pricing |
 | **AI Cost & Agent Safety** | Missing `max_tokens`/`max_output_tokens`, unthrottled AI routes, unbounded agent tool loops, unsafe `eval`/`exec` output sinks, prompt PII logging, `promptfoo`/`garak` |
-| **MCP & Tool Boundaries** | `stdio` `console.log`/`print` JSON-RPC corruption, `server.json` reverse-DNS/SemVer/`isSecret` checks, unauthenticated `0.0.0.0` binds |
-| **Reliability & Tests** | `tsc --noEmit`, `ruff` `B`/`ASYNC` rules, `pytest` (`--exec`), test & error-handling checks |
+| **MCP & Tool Boundaries** | `stdio` `console.log`/`print` JSON-RPC corruption, `server.json` reverse-DNS/SemVer/`isSecret` checks, unauthenticated `0.0.0.0` binds, `mcp-scan` |
+| **Reliability & Tests** | `tsc --noEmit`, `ruff` `B`/`ASYNC` rules, `pytest` (`--exec`), test & error-handling checks (`ai-shipcheck`) |
 | **Privacy & Compliance** | Missing account/data deletion pathway alongside user registration, Sentry `sendDefaultPii: true`, `bearer` dataflow tracking |
 | **Operations & Distribution** | Hardcoded `localhost` OAuth/Stripe callbacks, `robots.txt` `/api` exposure, npm `files` allowlist & `LICENSE` |
 
 ## Usage
 
 ```bash
-npx berry-check .                        # Diff-scoped static scan (default)
-npx berry-check . --full                 # Full repository scan
-npx berry-check . --allow-npx            # Auto-run missing JS adapters like ai-shipcheck via npx
+npx berry-check .                        # Full repository static scan (default)
+npx berry-check . --diff                 # Scope scan to changed git files
+npx berry-check . --adapter gitleaks     # Run only specific adapter(s)
+npx berry-check . --category "Security & Secrets"  # Filter to specific category
+npx berry-check . --allow-npx            # Auto-run missing adapters via npx / uvx
 npx berry-check . --oss-only             # Skip source-available tools (Semgrep Rules v1.0, Bearer ELv2)
 npx berry-check . --exec                 # Enable code-executing / network-probing adapters (pytest, promptfoo)
 npx berry-check . --strict               # Exit 1 on CONDITIONAL GO (warnings or unverifiedChecks)
@@ -86,7 +88,7 @@ npx berry-check . --format json          # Also: pretty | markdown | sarif
 npx berry-check . --audit-pack           # Write bounded offline bundle to .berrycheck/
 npx berry-check . --audit-pack --ai-review  # Opt-in Gemini review (requires GEMINI_API_KEY)
 
-npx berry-check doctor                   # Check PATH/venv binaries, versions & licenses
+npx berry-check doctor                   # Check PATH/venv/go binaries, versions & licenses
 npx berry-check adapters                 # Print adaptive adapter & license compatibility matrix
 npx berry-check rules                    # List all native BerryCheck rules
 npx berry-check explain <rule-id>        # Show why a rule matters and how to fix it

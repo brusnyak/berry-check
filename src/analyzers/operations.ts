@@ -37,7 +37,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
           findingClass: 'db-missing-rls',
           dedupKey: '',
           detectedBy: ['berry-check'],
-          remediation: `Add ALTER TABLE ${sensitiveTable[1]} ENABLE ROW LEVEL SECURITY; and explicit tenant-scoped policies.`,
+          remediation: 'Enable Row Level Security on ' + sensitiveTable[1] + ' (ALTER TABLE ... ENABLE ROW LEVEL SECURITY) and add explicit tenant-scoped policies.',
           surface: 'authDb',
         });
       }

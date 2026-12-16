@@ -34,6 +34,7 @@
     "dev": "tsx server.ts",
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && esbuild src/cli.ts --bundle --platform=node --format=esm --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js && esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\"",
     "prepare": "npm run build",
+    "prepublishOnly": "npm run lint && npm test && npm run build",
     "start": "node dist/cli.js",
     "clean": "rm -rf dist .berrycheck",
     "lint": "tsc --noEmit",
@@ -43,12 +44,14 @@
     "@google/genai": "^2.4.0",
     "dotenv": "^17.2.3"
   },
+  "optionalDependencies": {
+    "ai-shipcheck": "^1.0.1"
+  },
   "devDependencies": {
     "@types/node": "^22.14.0",
     "esbuild": "^0.25.0",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }

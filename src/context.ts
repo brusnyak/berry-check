@@ -181,6 +181,7 @@ export async function buildCapabilityGraph(
   const packageJson = safeReadJson(path.join(rootDir, 'package.json'));
   const pyprojectToml = safeReadText(path.join(rootDir, 'pyproject.toml')) ?? undefined;
   const requirementsTxt = safeReadText(path.join(rootDir, 'requirements.txt')) ?? undefined;
+  const goMod = safeReadText(path.join(rootDir, 'go.mod')) ?? undefined;
   const serverJson = safeReadJson(path.join(rootDir, 'server.json'));
   const mcpJson =
     safeReadJson(path.join(rootDir, '.mcp.json')) ??
@@ -204,8 +205,13 @@ export async function buildCapabilityGraph(
   if (allFiles.includes('pnpm-lock.yaml')) packageManagers.add('pnpm');
   if (allFiles.includes('yarn.lock')) packageManagers.add('yarn');
   if (allFiles.includes('bun.lock') || allFiles.includes('bun.lockb')) packageManagers.add('bun');
-  if (allFiles.includes('uv.lock') || pyprojectToml) packageManagers.add('uv/pip');
+  if (allFiles.includes('uv.lock') || pyprojectToml || requirementsTxt) packageManagers.add('uv/pip');
   if (allFiles.includes('poetry.lock')) packageManagers.add('poetry');
+  if (goMod || allFiles.includes('go.sum')) packageManagers.add('go');
+
+  const hasContainersOrIaC = allFiles.some((f) =>
+    /(^|\/)(Dockerfile(\.[^/]+)?|(docker-)?compose\.ya?ml|Chart\.yaml)$|\.tf$/i.test(f)
+  );
 
   const pkgDeps: Record<string, string> = {
     ...((packageJson?.dependencies as Record<string, string> | undefined) ?? {}),
@@ -278,16 +284,27 @@ export async function buildCapabilityGraph(
     'prisma',
     'drizzle-orm',
     'firebase-admin',
+    'firebase',
     'next-auth',
+    '@auth/core',
     '@clerk/nextjs',
+    'jsonwebtoken',
+    'jose',
+    'passport',
+    'express-session',
     'sqlalchemy',
     'alembic',
     'pg',
+    'pyjwt',
+    'python-jose',
   ];
   for (const dep of dbAuthDeps) {
     if (depNames.includes(dep) || pyManifestText.includes(dep)) {
       surfaces.authDb.evidence.push(`dependency:${dep}`);
     }
+  }
+  if (goMod && /golang-jwt|gorm\.io|jackc\/pgx|database\/sql/i.test(goMod)) {
+    surfaces.authDb.evidence.push('go.mod:auth-db');
   }
 
   const webDeps = ['next', 'react', 'vue', 'svelte', '@sveltejs/kit', 'astro'];
@@ -374,10 +391,12 @@ export async function buildCapabilityGraph(
       packageJson,
       pyprojectToml,
       requirementsTxt,
+      goMod,
       serverJson,
       mcpJson,
       envExample,
     },
+    hasContainersOrIaC,
     allFiles,
     targetFiles,
     diffHunks,

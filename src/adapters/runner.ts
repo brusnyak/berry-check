@@ -4,7 +4,9 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 
 export interface ExecBinaryResult {
@@ -16,9 +18,30 @@ export interface ExecBinaryResult {
   spawnError?: string;
 }
 
+function getOwnBinDirs(): string[] {
+  const dirs: string[] = [];
+  try {
+    let cur = path.dirname(fileURLToPath(import.meta.url));
+    for (let i = 0; i < 4; i++) {
+      const binDir = path.join(cur, 'node_modules', '.bin');
+      if (fs.existsSync(binDir)) {
+        dirs.push(binDir);
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+    // ignore
+  }
+  return dirs;
+}
+
 export function resolveBinary(binary: string, rootDir: string): string | null {
+  const home = os.homedir();
   const candidates: string[] = [
     path.join(rootDir, 'node_modules', '.bin', binary),
+    ...getOwnBinDirs().map((dir) => path.join(dir, binary)),
     path.join(rootDir, '.venv', 'bin', binary),
     path.join(rootDir, 'venv', 'bin', binary),
   ];
@@ -27,6 +50,16 @@ export function resolveBinary(binary: string, rootDir: string): string | null {
   for (const dir of envPath.split(path.delimiter)) {
     if (dir) candidates.push(path.join(dir, binary));
   }
+
+  const goPath = process.env.GOPATH;
+  if (goPath) {
+    candidates.push(path.join(goPath, 'bin', binary));
+  }
+  candidates.push(
+    path.join(home, 'go', 'bin', binary),
+    path.join(home, '.local', 'bin', binary),
+    path.join(home, '.cargo', 'bin', binary)
+  );
 
   for (const candidate of candidates) {
     try {

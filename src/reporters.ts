@@ -5,7 +5,10 @@
 
 import path from 'node:path';
 import { safeReadText } from './context.ts';
-import type { CategoryScore, ScanReport } from './types.ts';
+import type { CategoryScore, Finding, ScanReport } from './types.ts';
+
+const MAX_PRETTY_FINDINGS = 15;
+const MAX_LOCKFILE_CVES_IN_PRETTY = 4;
 
 function useColor(): boolean {
   if (process.env.NO_COLOR) return false;
@@ -37,6 +40,40 @@ function readSourceLine(rootDir: string, relPath: string, lineNum: number): stri
   return target ? target.trim().slice(0, 120) : null;
 }
 
+function selectFindingsForPretty(findings: Finding[]): {
+  visible: Finding[];
+  omittedCves: number;
+  omittedTail: number;
+} {
+  const isLockfileCve = (f: Finding) =>
+    f.ruleId.startsWith('npm-audit:') ||
+    f.ruleId.startsWith('pnpm-audit:') ||
+    f.ruleId.startsWith('pip-audit:') ||
+    f.ruleId.startsWith('osv:') ||
+    f.ruleId.startsWith('trivy:');
+
+  const cveBuckets = new Map<string, number>();
+  const compacted: Finding[] = [];
+  let omittedCves = 0;
+
+  for (const f of findings) {
+    if (isLockfileCve(f) && f.severity !== 'critical') {
+      const bucketKey = `${f.path}:${f.detectedBy[0] ?? ''}`;
+      const count = cveBuckets.get(bucketKey) ?? 0;
+      if (count >= MAX_LOCKFILE_CVES_IN_PRETTY) {
+        omittedCves++;
+        continue;
+      }
+      cveBuckets.set(bucketKey, count + 1);
+    }
+    compacted.push(f);
+  }
+
+  const visible = compacted.slice(0, MAX_PRETTY_FINDINGS);
+  const omittedTail = Math.max(0, compacted.length - visible.length);
+  return { visible, omittedCves, omittedTail };
+}
+
 export function formatPrettyReport(report: ScanReport): string {
   const lines: string[] = [];
 
@@ -47,7 +84,15 @@ export function formatPrettyReport(report: ScanReport): string {
         ? ansi('  CONDITIONAL GO  ', '43;30;1')
         : ansi('  NO-GO  ', '41;37;1');
 
-  const scoreSummary = `${ansi(`${report.overallScore}/100`, '1')} across ${report.assessedCategoriesCount}/${report.totalCategoriesCount} assessed categories`;
+  const scoreLabel =
+    report.overallScore === null
+      ? 'unscored'
+      : `${report.overallScore}/100`;
+  const notAssessedNote =
+    report.notAssessedCategoriesCount > 0
+      ? ` · ${report.notAssessedCategoriesCount} not assessed`
+      : '';
+  const scoreSummary = `${ansi(scoreLabel, '1')} across ${report.assessedCategoriesCount}/${report.totalCategoriesCount} assessed categories${notAssessedNote}`;
   const repoLabel = ansi(path.basename(report.targetDir) || report.targetDir, '90');
 
   lines.push('');
@@ -70,16 +115,25 @@ export function formatPrettyReport(report: ScanReport): string {
   );
 
   const ranAdapters = report.adapters.filter((a) => a.ran).map((a) => a.id);
-  lines.push(
-    `  ${ansi('Adapters:', '90')} ${ranAdapters.length > 0 ? ranAdapters.join(', ') : 'native analyzers only'}`
-  );
+  const missingApplicable = report.adapters
+    .filter((a) => a.applicable && !a.ran && !a.available)
+    .map((a) => a.id);
+  const adapterLine = [
+    ranAdapters.length > 0 ? ranAdapters.join(', ') : 'native analyzers only',
+    missingApplicable.length > 0 ? ansi(`(not installed: ${missingApplicable.join(', ')})`, '90') : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  lines.push(`  ${ansi('Adapters:', '90')} ${adapterLine}`);
   lines.push('');
 
   // Category score bar table
   for (const cat of report.categories) {
     const label = cat.category.padEnd(28);
     const bar = renderProgressBar(cat);
-    if (cat.score === null) {
+    if (cat.status === 'not assessed') {
+      lines.push(`  ${ansi(label, '90')} ${bar}  ${ansi('not assessed', '33')}`);
+    } else if (cat.score === null) {
       lines.push(`  ${ansi(label, '90')} ${bar}  ${ansi(' n/a', '90')}`);
     } else {
       const scoreStr = String(cat.score).padStart(3);
@@ -97,8 +151,9 @@ export function formatPrettyReport(report: ScanReport): string {
     lines.push(`  ${ansi('Findings', '1')}`);
     lines.push('');
 
-    for (const f of report.findings) {
-      const isBlocking = f.severity === 'critical' || f.severity === 'high';
+    const { visible, omittedCves, omittedTail } = selectFindingsForPretty(report.findings);
+
+    for (const f of visible) {
       const sevLabel =
         f.severity === 'critical'
           ? ansi('CRITICAL BLOCKER', '31;1')
@@ -126,16 +181,33 @@ export function formatPrettyReport(report: ScanReport): string {
       );
       lines.push('');
     }
+
+    const totalOmitted = omittedCves + omittedTail;
+    if (totalOmitted > 0) {
+      lines.push(
+        `  ${ansi(`… and ${totalOmitted} more finding(s). Run with --format json or --format markdown for the full list.`, '90')}`
+      );
+      lines.push('');
+    }
   }
 
-  // Unverified Checks
+  // Unverified Checks (real coverage gaps for this repo's stack)
   if (report.unverifiedChecks.length > 0) {
-    lines.push(`  ${ansi('Unverified Checks (Cannot be proven statically)', '33;1')}`);
+    lines.push(`  ${ansi('Unverified Checks (Coverage gaps for detected stack)', '33;1')}`);
     lines.push('');
     for (const u of report.unverifiedChecks) {
       lines.push(`  · ${ansi(u.check, '1')} ${ansi(`[${u.category}]`, '90')}`);
       lines.push(`    ${u.reason}`);
       lines.push(`    ${ansi('Verify:', '36')} ${u.howToVerify}`);
+    }
+    lines.push('');
+  }
+
+  // Non-blocking runtime reminders
+  if (report.runtimeReminders.length > 0) {
+    lines.push(`  ${ansi('Runtime Reminders (Non-blocking — verify in staging/console)', '90')}`);
+    for (const r of report.runtimeReminders) {
+      lines.push(`  · ${r.check} ${ansi(`[${r.category}]`, '90')} — ${ansi(r.howToVerify, '90')}`);
     }
     lines.push('');
   }
@@ -152,7 +224,7 @@ export function formatPrettyReport(report: ScanReport): string {
       `  · 0 blocking issues, with ${report.summary.warningCount} warning(s) and ${report.summary.unverifiedCount} unverified check(s) -> CONDITIONAL GO (exit ${report.exitCode}).`
     );
   } else {
-    lines.push('  · All assessed checks passed with zero unverified items -> GO (exit 0).');
+    lines.push('  · All assessed checks passed with zero unverified stack gaps -> GO (exit 0).');
   }
 
   if (report.summary.deduplicatedCount > 0) {
@@ -188,8 +260,9 @@ export function formatJsonReport(report: ScanReport): string {
 
 export function formatMarkdownReport(report: ScanReport): string {
   const lines: string[] = [];
+  const scoreLabel = report.overallScore === null ? 'unscored' : `${report.overallScore}/100`;
   lines.push(
-    `# BerryCheck Report — **${report.verdict}** (${report.overallScore}/100 · Exit \`${report.exitCode}\`)`
+    `# BerryCheck Report — **${report.verdict}** (${scoreLabel} · Exit \`${report.exitCode}\`)`
   );
   lines.push('');
   lines.push(
@@ -197,18 +270,19 @@ export function formatMarkdownReport(report: ScanReport): string {
   );
   lines.push(`- **Languages:** ${report.capabilities.languages.join(', ') || 'none'}`);
   lines.push(
-    `- **Summary:** ${report.summary.totalFindings} findings (${report.summary.blockingCount} blocking, ${report.summary.warningCount} warnings), ${report.summary.unverifiedCount} unverified checks`
+    `- **Summary:** ${report.summary.totalFindings} findings (${report.summary.blockingCount} blocking, ${report.summary.warningCount} warnings), ${report.summary.unverifiedCount} unverified checks, ${report.notAssessedCategoriesCount} categories not assessed`
   );
   lines.push('');
 
   lines.push('## Categories');
   lines.push('');
-  lines.push('| Category | Score | Status |');
-  lines.push('| :--- | :--- | :--- |');
+  lines.push('| Category | Score | Status | Tools |');
+  lines.push('| :--- | :--- | :--- | :--- |');
   for (const c of report.categories) {
-    lines.push(
-      `| ${c.category} | ${c.score === null ? 'n/a' : `${c.score}/100`} | ${c.findingsCount === 0 ? c.status : `${c.findingsCount} findings`} |`
-    );
+    const scoreCol = c.score === null ? (c.status === 'not assessed' ? 'not assessed' : 'n/a') : `${c.score}/100`;
+    const statusCol = c.findingsCount === 0 ? c.status : `${c.findingsCount} findings`;
+    const toolsCol = c.toolsUsed?.join(', ') || '—';
+    lines.push(`| ${c.category} | ${scoreCol} | ${statusCol} | ${toolsCol} |`);
   }
   lines.push('');
 
@@ -230,6 +304,15 @@ export function formatMarkdownReport(report: ScanReport): string {
     lines.push('');
     for (const u of report.unverifiedChecks) {
       lines.push(`- **${u.check}** (${u.category}): ${u.reason}  \n  *How to verify:* \`${u.howToVerify}\``);
+    }
+    lines.push('');
+  }
+
+  if (report.runtimeReminders.length > 0) {
+    lines.push('## Runtime Reminders (Non-blocking)');
+    lines.push('');
+    for (const r of report.runtimeReminders) {
+      lines.push(`- **${r.check}** (${r.category}): ${r.howToVerify}`);
     }
     lines.push('');
   }

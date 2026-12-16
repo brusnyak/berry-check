@@ -26,7 +26,10 @@ Run `npx berry-check explain <rule-id>` for examples of any rule.
 - `berry:mcp-stdio-stdout-pollution` (**high**): `console.log()` or bare `print()` writes to `stdout` in a `stdio` MCP server, corrupting JSON-RPC.
 - `berry:mcp-unauthenticated-bind` (**critical**): HTTP/SSE MCP server binds `0.0.0.0` without OAuth/Bearer auth.
 
-## Database, Privacy & Distribution (`authDb`, `publicWeb`, `cliPackage`)
+## Auth, Database, Privacy & Distribution (`authDb`, `publicWeb`, `cliPackage`)
+- `berry:auth-weak-jwt-secret` (**critical**): Hardcoded or fallback JWT/session signing secret detected.
+- `berry:auth-cors-wildcard-credentials` (**high**): CORS configured with wildcard origin (`*`) and `credentials: true`.
+- `berry:auth-tls-disabled` (**high**): TLS certificate verification explicitly disabled (`rejectUnauthorized: false`, `InsecureSkipVerify: true`, `verify=False`).
 - `berry:db-missing-rls` (**high**): SQL migration creates user/tenant table without `ENABLE ROW LEVEL SECURITY`.
 - `berry:compliance-no-account-deletion` (**medium**): User registration detected without an account/data deletion pathway.
 - `berry:privacy-sentry-pii` (**medium**): `Sentry.init` configured with `sendDefaultPii: true`.

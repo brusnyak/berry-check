@@ -23,7 +23,7 @@ const SEVERITY_PENALTY: Record<Severity, number> = {
   warning: 4,
 };
 
-function isCategoryApplicable(category: string, graph: CapabilityGraph, adapters: AdapterStatus[]): boolean {
+function isCategoryApplicable(category: string, graph: CapabilityGraph): boolean {
   switch (category) {
     case 'Security & Secrets':
       return true;
@@ -48,13 +48,19 @@ function isCategoryApplicable(category: string, graph: CapabilityGraph, adapters
   }
 }
 
+export interface GateOptions {
+  selectedCategories?: string[];
+  nativeAssessedCategories?: string[];
+}
+
 export function evaluateGate(
   findings: Finding[],
   unverifiedChecks: UnverifiedCheck[],
   failOn: Exclude<Severity, 'warning'>,
   strict: boolean,
   graph: CapabilityGraph,
-  adapters: AdapterStatus[]
+  adapters: AdapterStatus[],
+  options: GateOptions = {}
 ): {
   verdict: Verdict;
   exitCode: 0 | 1;
@@ -62,8 +68,9 @@ export function evaluateGate(
   warningCount: number;
   bySeverity: Record<Severity, number>;
   categories: CategoryScore[];
-  overallScore: number;
+  overallScore: number | null;
   assessedCategoriesCount: number;
+  notAssessedCategoriesCount: number;
 } {
   const threshold = SEVERITY_RANK[failOn];
   const bySeverity: Record<Severity, number> = {
@@ -86,9 +93,23 @@ export function evaluateGate(
     }
   }
 
+  const selectedSet = new Set(options.selectedCategories ?? []);
+  const nativeAssessed = new Set(options.nativeAssessedCategories ?? []);
+
   const categories: CategoryScore[] = STANDARD_CATEGORIES.map((category) => {
+    if (selectedSet.size > 0 && !selectedSet.has(category)) {
+      return {
+        category,
+        score: null,
+        status: 'n/a',
+        findingsCount: 0,
+        blockingCount: 0,
+        toolsUsed: [],
+      };
+    }
+
     const catFindings = findings.filter((f) => f.category === category);
-    const applicable = isCategoryApplicable(category, graph, adapters) || catFindings.length > 0;
+    const applicable = isCategoryApplicable(category, graph) || catFindings.length > 0;
 
     if (!applicable) {
       return {
@@ -97,6 +118,33 @@ export function evaluateGate(
         status: 'n/a',
         findingsCount: 0,
         blockingCount: 0,
+        toolsUsed: [],
+      };
+    }
+
+    const toolsSet = new Set<string>();
+    if (nativeAssessed.has(category) || catFindings.some((f) => f.detectedBy.includes('berry-check'))) {
+      toolsSet.add('berry-check');
+    }
+    for (const a of adapters) {
+      if (!a.ran) continue;
+      const assessedByAdapter = a.assessedCategories
+        ? a.assessedCategories.includes(category)
+        : (a.emitsCategories ?? []).includes(category);
+      if (assessedByAdapter || catFindings.some((f) => f.detectedBy.includes(a.id))) {
+        toolsSet.add(a.id);
+      }
+    }
+
+    // Never mark an applicable category "100 clean" if zero checks actually executed for it
+    if (toolsSet.size === 0 && catFindings.length === 0) {
+      return {
+        category,
+        score: null,
+        status: 'not assessed',
+        findingsCount: 0,
+        blockingCount: 0,
+        toolsUsed: [],
       };
     }
 
@@ -113,14 +161,16 @@ export function evaluateGate(
       status: catFindings.length === 0 ? 'clean' : 'findings',
       findingsCount: catFindings.length,
       blockingCount: catBlocking,
+      toolsUsed: Array.from(toolsSet),
     };
   });
 
   const scored = categories.filter((c) => c.score !== null);
+  const notAssessedCategoriesCount = categories.filter((c) => c.status === 'not assessed').length;
   const overallScore =
     scored.length > 0
       ? Math.round(scored.reduce((acc, c) => acc + (c.score ?? 100), 0) / scored.length)
-      : 100;
+      : null;
 
   let verdict: Verdict;
   let exitCode: 0 | 1;
@@ -145,5 +195,6 @@ export function evaluateGate(
     categories,
     overallScore,
     assessedCategoriesCount: scored.length,
+    notAssessedCategoriesCount,
   };
 }

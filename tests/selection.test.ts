@@ -1,5 +1,5 @@
 /**
- * Tests for berry-check adapter/category selection and diff scoping logic.
+ * Tests for berry-check adapter/category selection, diff scoping, and gate logic.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -7,6 +7,7 @@ import { runExternalAdapters, ADAPTER_REGISTRY } from '../src/adapters/registry.
 import { runNativeAnalyzers } from '../src/analyzers/index.ts';
 import { evaluateGate } from '../src/gate.ts';
 import type { BerryConfig, CapabilityGraph, CliOptions, SurfaceName, AdapterStatus } from '../src/types.ts';
+
 function makeGraph(overrides: Partial<CapabilityGraph> = {}): CapabilityGraph {
   const surfaces: Record<SurfaceName, { active: boolean; evidence: string[] }> = {
     billing: { active: false, evidence: [] },
@@ -36,7 +37,7 @@ function makeCliOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
     command: 'scan',
     targetDir: '/tmp/test',
-    scope: 'diff',
+    scope: 'full',
     failOn: 'high',
     format: 'pretty',
     strict: false,
@@ -64,7 +65,7 @@ const DEFAULT_CONFIG: BerryConfig = {
   rules: { disable: [] },
 };
 
-const catById = new Map(ADAPTER_REGISTRY.map((a) => [a.id, a.category]));
+const emitsById = new Map(ADAPTER_REGISTRY.map((a) => [a.id, a.emitsCategories ?? [a.category]]));
 
 describe('adapter/category selection', () => {
   it('runs all applicable adapters when no filters given', async () => {
@@ -78,13 +79,16 @@ describe('adapter/category selection', () => {
 
     const res = await runExternalAdapters(graph, DEFAULT_CONFIG, makeCliOptions());
 
-    // ai-shipcheck is applicable (TS)
     const aiShipcheck = res.statuses.find((s) => s.id === 'ai-shipcheck');
     expect(aiShipcheck?.applicable).toBe(true);
 
-    // npm-audit is applicable (has package-lock.json)
     const npmAudit = res.statuses.find((s) => s.id === 'npm-audit');
     expect(npmAudit?.applicable).toBe(true);
+
+    // Go and Python tools should NOT be applicable to a pure TS project
+    expect(res.statuses.find((s) => s.id === 'ruff')?.applicable).toBe(false);
+    expect(res.statuses.find((s) => s.id === 'govulncheck')?.applicable).toBe(false);
+    expect(res.statuses.find((s) => s.id === 'gosec')?.applicable).toBe(false);
   });
 
   it('skips adapters when their required surface is inactive', async () => {
@@ -99,17 +103,9 @@ describe('adapter/category selection', () => {
 
     const res = await runExternalAdapters(graph, DEFAULT_CONFIG, makeCliOptions());
 
-    // promptfoo requires aiLlm surface → should not run
-    const promptfoo = res.statuses.find((s) => s.id === 'promptfoo');
-    expect(promptfoo?.ran).toBe(false);
-
-    // garak requires aiLlm surface → should not run
-    const garak = res.statuses.find((s) => s.id === 'garak');
-    expect(garak?.ran).toBe(false);
-
-    // npm-audit (Security & Secrets, no surface requirement) still applicable
-    const npmAudit = res.statuses.find((s) => s.id === 'npm-audit');
-    expect(npmAudit?.applicable).toBe(true);
+    expect(res.statuses.find((s) => s.id === 'promptfoo')?.ran).toBe(false);
+    expect(res.statuses.find((s) => s.id === 'garak')?.ran).toBe(false);
+    expect(res.statuses.find((s) => s.id === 'npm-audit')?.applicable).toBe(true);
   });
 
   it('filters findings by --adapter flag', async () => {
@@ -120,41 +116,53 @@ describe('adapter/category selection', () => {
       },
     });
 
-    const res = await runExternalAdapters(graph, DEFAULT_CONFIG, makeCliOptions({
-      adapters: ['npm-audit'],
-    }));
+    const res = await runExternalAdapters(
+      graph,
+      DEFAULT_CONFIG,
+      makeCliOptions({ adapters: ['npm-audit'] })
+    );
 
-    // Only npm-audit findings should appear
     for (const f of res.findings) {
       expect(f.detectedBy).toContain('npm-audit');
     }
-    // No ai-shipcheck findings
     expect(res.findings.some((f) => f.detectedBy.includes('ai-shipcheck'))).toBe(false);
+
+    const excluded = res.statuses.find((s) => s.id === 'gitleaks');
+    expect(excluded?.skippedReason).toBe('Excluded by --adapter/--category filter');
   });
 
-  it('filters statuses by --category flag', async () => {
+  it('matches multi-category adapters under --category flag', async () => {
     const graph = makeGraph({
+      languages: ['typescript', 'python'],
+      allFiles: ['src/cli.ts', 'app.py', 'tsconfig.json'],
+      targetFiles: ['src/cli.ts', 'app.py'],
       surfaces: {
         ...makeGraph().surfaces,
-        aiLlm: { active: true, evidence: ['dependency:@google/genai'] },
+        authDb: { active: true, evidence: ['dependency:prisma'] },
       },
     });
 
-    const res = await runExternalAdapters(graph, DEFAULT_CONFIG, makeCliOptions({
-      categories: ['AI Cost & Agent Safety'],
-    }));
+    const res = await runExternalAdapters(
+      graph,
+      DEFAULT_CONFIG,
+      makeCliOptions({ categories: ['Database & Data Safety'] })
+    );
 
-    // Only adapters in the AI category should have run
+    // ai-shipcheck emits Database & Data Safety findings, so it remains applicable
+    const aiShipcheck = res.statuses.find((s) => s.id === 'ai-shipcheck');
+    expect(aiShipcheck?.applicable).toBe(true);
+
+    // Every applicable adapter should emit Database & Data Safety
     for (const s of res.statuses) {
-      if (s.ran) {
-        expect(catById.get(s.id)).toBe('AI Cost & Agent Safety');
+      if (s.applicable) {
+        expect(emitsById.get(s.id)).toContain('Database & Data Safety');
       }
     }
   });
 });
 
 describe('diff scoping for native analyzers', () => {
-  it('filters native findings to targetFiles in diff mode', async () => {
+  it('filters file-level native findings to targetFiles in diff mode', async () => {
     const graph = makeGraph({
       surfaces: {
         ...makeGraph().surfaces,
@@ -167,9 +175,8 @@ describe('diff scoping for native analyzers', () => {
 
     const res = runNativeAnalyzers(graph, DEFAULT_CONFIG, 'diff');
 
-    // All findings should be scoped to targetFiles
     for (const f of res.findings) {
-      expect(graph.targetFiles).toContain(f.path);
+      expect(f.path === '.' || graph.targetFiles.includes(f.path)).toBe(true);
     }
   });
 
@@ -184,13 +191,12 @@ describe('diff scoping for native analyzers', () => {
     });
 
     const res = runNativeAnalyzers(graph, DEFAULT_CONFIG, 'full');
-
     expect(res.findings.length).toBeGreaterThanOrEqual(0);
   });
 });
 
 describe('gate logic', () => {
-  it('Auth & Access Control is applicable without ai-shipcheck having run', () => {
+  it('marks Auth & Access Control as not assessed when 0 tools ran for it', () => {
     const graph = makeGraph({
       surfaces: {
         ...makeGraph().surfaces,
@@ -199,15 +205,31 @@ describe('gate logic', () => {
       },
     });
 
-    // No adapters ran at all
     const adapters: AdapterStatus[] = [];
-
     const result = evaluateGate([], [], 'high', false, graph, adapters);
+
+    const authCategory = result.categories.find((c) => c.category === 'Auth & Access Control');
+    expect(authCategory?.status).toBe('not assessed');
+    expect(authCategory?.score).toBeNull();
+    expect(result.notAssessedCategoriesCount).toBeGreaterThan(0);
+  });
+
+  it('marks Auth & Access Control clean (100) when native auth analyzer assessed it', () => {
+    const graph = makeGraph({
+      surfaces: {
+        ...makeGraph().surfaces,
+        authDb: { active: true, evidence: ['dependency:prisma'] },
+      },
+    });
+
+    const result = evaluateGate([], [], 'high', false, graph, [], {
+      nativeAssessedCategories: ['Auth & Access Control'],
+    });
 
     const authCategory = result.categories.find((c) => c.category === 'Auth & Access Control');
     expect(authCategory?.status).toBe('clean');
     expect(authCategory?.score).toBe(100);
-    expect(authCategory?.score).not.toBeNull();
+    expect(authCategory?.toolsUsed).toContain('berry-check');
   });
 
   it('blocks on critical findings', () => {

@@ -1,0 +1,439 @@
+yegor@bramboly ShipCheck % claude --plugin-dir '/Users/yegor/Library/Application Support/orca/claude-agent-view/e60884a74ded385a14bb/orca-agent-view' '--permission-mode' 'auto'
+
+Resume this session with:
+claude --resume be05a439-b2b9-455e-adff-9e1d7ef0d29a
+yegor@bramboly ShipCheck % 
+yegor@bramboly ShipCheck % npx berry-check .
+npm error code E404
+npm error 404 Not Found - GET https://registry.npmjs.org/berry-check - Not found
+npm error 404
+npm error 404  The requested resource 'berry-check@*' could not be found or you do not have permission to access it.
+npm error 404
+npm error 404 Note that you can also install from a
+npm error 404 tarball, folder, http url, or git url.
+npm error A complete log of this run can be found in: /Users/yegor/.npm/_logs/2026-12-16T11_51_57_284Z-debug-0.log
+yegor@bramboly ShipCheck % npx ai-shipcheck .
+
+   NOT READY   65/100 across 44 assessed checks                                                              shipcheck
+
+  Detected: React, Vite, Express, Firebase, Prisma, Stripe · TypeScript + JavaScript · tests present · CI configured
+  Assessed: 44 of 63 checks run · 8/9 categories scored · 119 files · 1 not assessed
+
+  Security                        ████░░░░░░░░░░░░   25  3 findings
+  Authentication & Authorization  ████████████████  100  clean
+  Database & Data Safety          ██████░░░░░░░░░░   36  6 findings
+  Reliability                     ███████████░░░░░   69  14 findings
+  Testing                         ████████████████  100  clean
+  Observability                   ██████████████░░   86  2 findings
+  Performance                     ████████░░░░░░░░   47  12 findings
+  Accessibility                   ██████████████░░   88  3 findings
+  AI Cost & Abuse Controls        ················  n/a
+
+  Findings
+
+  CRITICAL deleteMany() called with no where clause
+      backend/src/db/prismaStore.ts:725:28
+      │ this.prisma.scanIssue.deleteMany(),
+      backend/src/db/prismaStore.ts calls deleteMany() without a where clause, which matches every row in the table.
+      Fix: Always attach a filter that scopes the mutation - .eq("id", id) or where: { id } at minimum, and ideally a
+           caller-ownership predicate as well. If a full-table operation is genuinely intended, isolate it in a
+           maintenance script rather than application code.
+      database/unbounded-mutation · confidence medium · ai-shipcheck explain database/unbounded-mutation
+
+  CRITICAL deleteMany() called with no where clause
+      backend/src/db/prismaStore.ts:727:26
+      │ this.prisma.scanRun.deleteMany(),
+      backend/src/db/prismaStore.ts calls deleteMany() without a where clause, which matches every row in the table.
+      Fix: Always attach a filter that scopes the mutation - .eq("id", id) or where: { id } at minimum, and ideally a
+           caller-ownership predicate as well. If a full-table operation is genuinely intended, isolate it in a
+           maintenance script rather than application code.
+      database/unbounded-mutation · confidence medium · ai-shipcheck explain database/unbounded-mutation
+
+  CRITICAL deleteMany() called with no where clause
+      backend/src/db/prismaStore.ts:729:26
+      │ this.prisma.project.deleteMany(),
+      backend/src/db/prismaStore.ts calls deleteMany() without a where clause, which matches every row in the table.
+      Fix: Always attach a filter that scopes the mutation - .eq("id", id) or where: { id } at minimum, and ideally a
+           caller-ownership predicate as well. If a full-table operation is genuinely intended, isolate it in a
+           maintenance script rather than application code.
+      database/unbounded-mutation · confidence medium · ai-shipcheck explain database/unbounded-mutation
+
+  CRITICAL deleteMany() called with no where clause
+      backend/src/db/prismaStore.ts:731:30
+      │ this.prisma.stripeEvent.deleteMany(),
+      backend/src/db/prismaStore.ts calls deleteMany() without a where clause, which matches every row in the table.
+      Fix: Always attach a filter that scopes the mutation - .eq("id", id) or where: { id } at minimum, and ideally a
+           caller-ownership predicate as well. If a full-table operation is genuinely intended, isolate it in a
+           maintenance script rather than application code.
+      database/unbounded-mutation · confidence medium · ai-shipcheck explain database/unbounded-mutation
+
+  CRITICAL deleteMany() called with no where clause
+      backend/src/db/prismaStore.ts:733:23
+      │ this.prisma.user.deleteMany(),
+      backend/src/db/prismaStore.ts calls deleteMany() without a where clause, which matches every row in the table.
+      Fix: Always attach a filter that scopes the mutation - .eq("id", id) or where: { id } at minimum, and ideally a
+           caller-ownership predicate as well. If a full-table operation is genuinely intended, isolate it in a
+           maintenance script rather than application code.
+      database/unbounded-mutation · confidence medium · ai-shipcheck explain database/unbounded-mutation
+
+  CRITICAL BLOCKER VITE_OPENAI_API_KEY is bundled into client JavaScript
+      eval/staticCorpus.ts:9:28
+      │ bad: 'export const k = import.meta.env.VITE_OPENAI_API_KEY;', good: 'export const k = import.meta.env.VITE_AP…
+      VITE_OPENAI_API_KEY carries a public build-time prefix, so its value is inlined into the browser bundle. The name
+      indicates a credential (OPENAI_API_KEY), which means the secret ships to every visitor.
+      Fix: Drop the public prefix and read the variable only in server code (a route handler, server action, or API
+           route). If the browser genuinely needs the capability, proxy it through a server endpoint that holds the
+           credential. Rotate the exposed value.
+      security/public-env-secret · confidence high · ai-shipcheck explain security/public-env-secret
+
+  CRITICAL BLOCKER exec() runs a shell command built from interpolated values
+      shared/sarif/adapters.ts:108:19
+      │ const v = await exec(bin, adapter.versionArgs, { cwd: opts.cwd, timeoutMs: 15_000 });
+      shared/sarif/adapters.ts builds the command passed to exec() by interpolation. A value such as `; rm -rf /` inside
+      any interpolated expression becomes a second command.
+      Fix: Use execFile or spawn with an explicit argument array and no shell, so arguments are passed to the process
+           directly instead of being parsed by a shell. Validate any value that determines which binary runs against an
+           allowlist.
+      security/unsafe-shell-exec · confidence medium · ai-shipcheck explain security/unsafe-shell-exec
+
+  CRITICAL BLOCKER exec() runs a shell command built from interpolated values
+      shared/sarif/adapters.ts:122:21
+      │ const r = await exec(bin, adapter.args(report), { cwd: opts.cwd, timeoutMs });
+      shared/sarif/adapters.ts builds the command passed to exec() by interpolation. A value such as `; rm -rf /` inside
+      any interpolated expression becomes a second command.
+      Fix: Use execFile or spawn with an explicit argument array and no shell, so arguments are passed to the process
+           directly instead of being parsed by a shell. Validate any value that determines which binary runs against an
+           allowlist.
+      security/unsafe-shell-exec · confidence medium · ai-shipcheck explain security/unsafe-shell-exec
+
+  HIGH     SQL query built by string interpolation
+      eval/staticCorpus.ts:24:23
+      │ bad: table, good: `${table}alter table public.notes enable row level security;` },
+      eval/staticCorpus.ts builds a SQL statement with template interpolation rather than parameters. If any
+      interpolated value can be influenced by a request, it becomes part of the query text.
+      Fix: Use parameter placeholders and pass values separately: prisma.$queryRaw`SELECT * FROM users WHERE id = ${id}`
+           (a tagged template, which parameterises), db.query("SELECT * FROM users WHERE id = $1", [id]), or the query
+           builder your ORM provides. Never build the WHERE clause with template interpolation.
+      database/raw-sql-interpolation · confidence low · ai-shipcheck explain database/raw-sql-interpolation
+
+  HIGH     mkdirSync() blocks the event loop in a request handler
+      eval/evalRunner.ts:234:5
+      │ fs.mkdirSync(path.join(vulnRepo, 'src'), { recursive: true }); // shipcheck-ignore: test fixture setup
+      eval/evalRunner.ts calls mkdirSync() while serving requests. Every concurrent request on this instance stalls
+      until the disk operation completes.
+      Fix: Use the promise-based equivalents - fs/promises, crypto.scrypt with a callback, bcrypt.hash - so the event
+           loop stays free. For values that never change, read them once at module load rather than per request.
+      performance/sync-io-in-request-path · confidence high · ai-shipcheck explain performance/sync-io-in-request-path
+
+  HIGH     writeFileSync() blocks the event loop in a request handler
+      eval/evalRunner.ts:237:5
+      │ fs.writeFileSync( // shipcheck-ignore: test fixture setup
+      eval/evalRunner.ts calls writeFileSync() while serving requests. Every concurrent request on this instance stalls
+      until the disk operation completes.
+      Fix: Use the promise-based equivalents - fs/promises, crypto.scrypt with a callback, bcrypt.hash - so the event
+           loop stays free. For values that never change, read them once at module load rather than per request.
+      performance/sync-io-in-request-path · confidence high · ai-shipcheck explain performance/sync-io-in-request-path
+
+  HIGH     mkdirSync() blocks the event loop in a request handler
+      eval/evalRunner.ts:289:5
+      │ fs.mkdirSync(path.join(cleanRepo, 'src'), { recursive: true }); // shipcheck-ignore: test fixture setup
+      eval/evalRunner.ts calls mkdirSync() while serving requests. Every concurrent request on this instance stalls
+      until the disk operation completes.
+      Fix: Use the promise-based equivalents - fs/promises, crypto.scrypt with a callback, bcrypt.hash - so the event
+           loop stays free. For values that never change, read them once at module load rather than per request.
+      performance/sync-io-in-request-path · confidence high · ai-shipcheck explain performance/sync-io-in-request-path
+
+  … and 28 more findings. Run with --format json or --format markdown for the full list.
+
+  Not assessed (1)
+
+  · security/committed-env-file — No environment files were present in the scanned tree.
+
+  Verdict
+
+  · 3 blocking issues must be fixed before deploying (security/public-env-secret, security/unsafe-shell-exec). A
+    blocker forces NOT READY regardless of score.
+  · Weakest category: Security at 25/100 (3 findings).
+
+  Scanned 119 files in 217 ms · 44 checks run, 18 not applicable, 1 not assessed · ai-shipcheck v1.0.1
+  Static analysis of source code - not a security certification.
+yegor@bramboly ShipCheck % npx berry-check . 
+Need to install the following packages:
+berry-check@0.1.0
+Ok to proceed? (y) y
+npm warn deprecated node-domexception@1.0.0: Use your platform's native DOMException instead
+
+    NO-GO    86/100 across 8/9 assessed categories    ShipCheck
+
+  Detected: express, react, javascript, typescript · surfaces: billing, aiLlm, authDb, publicWeb, cliPackage
+  Assessed: 2 files (--diff) in 12718 ms · 10 unverified · policy: local-byo
+  Adapters: gitleaks, tsc, npm-audit
+
+  Security & Secrets           ░░░░░░░░░░░░░░░░    0  10 findings
+  Auth & Access Control        ████████████████  100  clean
+  Database & Data Safety       ████████████████  100  clean
+  Billing & Revenue Integrity  ████████████████  100  clean
+  AI Cost & Agent Safety       ████████████████  100  clean
+  MCP & Tool Boundaries        ················   n/a
+  Reliability & Tests          ████████████████  100  clean
+  Privacy & Compliance         ████████████████  100  clean
+  Operations & Distribution    ██████████████░░   86  2 findings
+
+  Findings
+
+  CRITICAL BLOCKER Vulnerable dependency: cross-spawn (critical)
+    package-lock.json:1
+    │ {
+    npm audit reported a critical severity advisory in production dependency "cross-spawn".
+    Fix: Run npm audit fix or upgrade cross-spawn.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @firebase/firestore (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@firebase/firestore".
+    Fix: Run npm audit fix or upgrade @firebase/firestore.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @firebase/firestore-compat (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@firebase/firestore-compat".
+    Fix: Run npm audit fix or upgrade @firebase/firestore-compat.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @grpc/grpc-js (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@grpc/grpc-js".
+    Fix: Run npm audit fix or upgrade @grpc/grpc-js.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @prisma/config (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@prisma/config".
+    Fix: Run npm audit fix or upgrade @prisma/config.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: deepmerge-ts (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "deepmerge-ts".
+    Fix: Run npm audit fix or upgrade deepmerge-ts.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: effect (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "effect".
+    Fix: Run npm audit fix or upgrade effect.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: firebase (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "firebase".
+    Fix: Run npm audit fix or upgrade firebase.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: prisma (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "prisma".
+    Fix: Run npm audit fix or upgrade prisma.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: websocket-driver (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "websocket-driver".
+    Fix: Run npm audit fix or upgrade websocket-driver.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  MEDIUM npm package lacks "files" allowlist or .npmignore
+    package.json:1
+    │ {
+    Publishing without a "files" allowlist in package.json risks bundling local artifacts, tests, or sensitive files into the npm tarball.
+    Fix: Add a strict "files": ["dist", "README.md"] allowlist to package.json.
+    berry:pkg-missing-files-allowlist · confidence high · via berry-check · berry-check explain berry:pkg-missing-files-allowlist
+
+  LOW Package missing LICENSE file
+    package.json:1
+    │ {
+    No LICENSE file detected at repository root.
+    Fix: Add a LICENSE file matching the license field in package.json.
+    berry:pkg-missing-license · confidence high · via berry-check · berry-check explain berry:pkg-missing-license
+
+  Unverified Checks (Cannot be proven statically)
+
+  · ai-shipcheck (JS/TS Production Readiness) [Operations & Distribution]
+    ai-shipcheck binary not found locally (pass --allow-npx to auto-run via npx).
+    Verify: Install globally (`npm i -g ai-shipcheck`) or re-run with `--allow-npx` && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Opengrep (Security & Secrets) [Security & Secrets]
+    opengrep binary not found on PATH; OSS multi-language SAST skipped.
+    Verify: Install opengrep (https://github.com/opengrep/opengrep) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Semgrep (Security & Secrets) [Security & Secrets]
+    semgrep binary not found; AST/taint SAST patterns were skipped.
+    Verify: Install semgrep (local/internal BYO only; or use opengrep for OSS-only) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · OSV-Scanner (Security & Secrets) [Security & Secrets]
+    osv-scanner binary not found; lockfile CVE scan was skipped.
+    Verify: Install osv-scanner (brew install osv-scanner) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Trivy (Security & Secrets) [Security & Secrets]
+    trivy binary not found; filesystem CVE/IaC scan was skipped.
+    Verify: Install trivy (e.g. brew install trivy) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Bearer (Privacy & Compliance) [Privacy & Compliance]
+    bearer binary not found; AST dataflow PII leak scan was skipped.
+    Verify: Install bearer (https://docs.bearer.com; local/internal CLI only) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Garak Model Endpoint Adversarial Probing [AI Cost & Agent Safety]
+    AI/LLM SDK detected, but no Garak hitlog (.hitlog.jsonl) found and live model probing requires an active target endpoint.
+    Verify: Run `python -m garak --model_type <provider> --model_name <model> --probes promptinject,leakreplay` and re-run berry-check.
+  · Live Payment Provider Webhook Delivery & Secret Rotation [Billing & Revenue Integrity]
+    Static scanning cannot confirm that live-mode webhook signing secrets and retry endpoints are configured in Stripe/Paddle.
+    Verify: Run `stripe trigger checkout.session.completed` against staging and verify 200 OK + idempotent DB state.
+  · Live Database Row-Level Security & Migration Rollback [Database & Data Safety]
+    Static SQL inspection cannot verify that RLS policies are applied and enforce cross-tenant isolation in the live database.
+    Verify: Execute cross-tenant integration tests with two distinct user JWTs against staging Postgres/Supabase.
+  · Live LLM Rate-Limit Enforcement & Spend Alerting [AI Cost & Agent Safety]
+    Static analysis cannot verify provider billing hard-caps or Redis/edge rate-limiter enforcement under concurrent load.
+    Verify: Verify hard monthly spend limits in OpenAI/Anthropic/Google Cloud console and load-test AI route rate-limiters.
+
+  Verdict
+
+  · 10 blocking issue(s) (>= high) force NO-GO (exit 1).
+
+  berry-check v0.1.0 · Static & external-adapter orchestration — not a security certification.
+
+yegor@bramboly ShipCheck % npx berry-check .
+Need to install the following packages:
+berry-check@0.1.1
+Ok to proceed? (y) y
+
+    NO-GO    88/100 across 8/9 assessed categories    ShipCheck
+
+  Detected: express, react, javascript, typescript · surfaces: billing, aiLlm, authDb, publicWeb, cliPackage
+  Assessed: 2 files (--diff) in 13296 ms · 10 unverified · policy: local-byo
+  Adapters: gitleaks, tsc, npm-audit
+
+  Security & Secrets           ░░░░░░░░░░░░░░░░    0  10 findings
+  Auth & Access Control        ████████████████  100  clean
+  Database & Data Safety       ████████████████  100  clean
+  Billing & Revenue Integrity  ████████████████  100  clean
+  AI Cost & Agent Safety       ████████████████  100  clean
+  MCP & Tool Boundaries        ················   n/a
+  Reliability & Tests          ████████████████  100  clean
+  Privacy & Compliance         ████████████████  100  clean
+  Operations & Distribution    ████████████████  100  clean
+
+  Findings
+
+  CRITICAL BLOCKER Vulnerable dependency: cross-spawn (critical)
+    package-lock.json:1
+    │ {
+    npm audit reported a critical severity advisory in production dependency "cross-spawn".
+    Fix: Run npm audit fix or upgrade cross-spawn.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @firebase/firestore (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@firebase/firestore".
+    Fix: Run npm audit fix or upgrade @firebase/firestore.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @firebase/firestore-compat (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@firebase/firestore-compat".
+    Fix: Run npm audit fix or upgrade @firebase/firestore-compat.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @grpc/grpc-js (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@grpc/grpc-js".
+    Fix: Run npm audit fix or upgrade @grpc/grpc-js.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: @prisma/config (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "@prisma/config".
+    Fix: Run npm audit fix or upgrade @prisma/config.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: deepmerge-ts (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "deepmerge-ts".
+    Fix: Run npm audit fix or upgrade deepmerge-ts.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: effect (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "effect".
+    Fix: Run npm audit fix or upgrade effect.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: firebase (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "firebase".
+    Fix: Run npm audit fix or upgrade firebase.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: prisma (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "prisma".
+    Fix: Run npm audit fix or upgrade prisma.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  HIGH Vulnerable dependency: websocket-driver (high)
+    package-lock.json:1
+    │ {
+    npm audit reported a high severity advisory in production dependency "websocket-driver".
+    Fix: Run npm audit fix or upgrade websocket-driver.
+    npm-audit:vulnerability · confidence high · via npm-audit · berry-check explain npm-audit:vulnerability
+
+  Unverified Checks (Cannot be proven statically)
+
+  · ai-shipcheck (JS/TS Production Readiness) [Operations & Distribution]
+    ai-shipcheck binary not found locally (pass --allow-npx to auto-run via npx).
+    Verify: Install globally (`npm i -g ai-shipcheck`) or re-run with `--allow-npx` && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Opengrep (Security & Secrets) [Security & Secrets]
+    opengrep binary not found on PATH; OSS multi-language SAST skipped.
+    Verify: Install opengrep (https://github.com/opengrep/opengrep) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Semgrep (Security & Secrets) [Security & Secrets]
+    semgrep binary not found; AST/taint SAST patterns were skipped.
+    Verify: Install semgrep (local/internal BYO only; or use opengrep for OSS-only) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · OSV-Scanner (Security & Secrets) [Security & Secrets]
+    osv-scanner binary not found; lockfile CVE scan was skipped.
+    Verify: Install osv-scanner (brew install osv-scanner) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Trivy (Security & Secrets) [Security & Secrets]
+    trivy binary not found; filesystem CVE/IaC scan was skipped.
+    Verify: Install trivy (e.g. brew install trivy) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Bearer (Privacy & Compliance) [Privacy & Compliance]
+    bearer binary not found; AST dataflow PII leak scan was skipped.
+    Verify: Install bearer (https://docs.bearer.com; local/internal CLI only) && npx berry-check /Users/yegor/Developer/ShipCheck
+  · Garak Model Endpoint Adversarial Probing [AI Cost & Agent Safety]
+    AI/LLM SDK detected, but no Garak hitlog (.hitlog.jsonl) found and live model probing requires an active target endpoint.
+    Verify: Run `python -m garak --model_type <provider> --model_name <model> --probes promptinject,leakreplay` and re-run berry-check.
+  · Live Payment Provider Webhook Delivery & Secret Rotation [Billing & Revenue Integrity]
+    Static scanning cannot confirm that live-mode webhook signing secrets and retry endpoints are configured in Stripe/Paddle.
+    Verify: Run `stripe trigger checkout.session.completed` against staging and verify 200 OK + idempotent DB state.
+  · Live Database Row-Level Security & Migration Rollback [Database & Data Safety]
+    Static SQL inspection cannot verify that RLS policies are applied and enforce cross-tenant isolation in the live database.
+    Verify: Execute cross-tenant integration tests with two distinct user JWTs against staging Postgres/Supabase.
+  · Live LLM Rate-Limit Enforcement & Spend Alerting [AI Cost & Agent Safety]
+    Static analysis cannot verify provider billing hard-caps or Redis/edge rate-limiter enforcement under concurrent load.
+    Verify: Verify hard monthly spend limits in OpenAI/Anthropic/Google Cloud console and load-test AI route rate-limiters.
+
+  Verdict
+
+  · 10 blocking issue(s) (>= high) force NO-GO (exit 1).
+
+  berry-check v0.1.0 · Static & external-adapter orchestration — not a security certification.
+
+yegor@bramboly ShipCheck % 

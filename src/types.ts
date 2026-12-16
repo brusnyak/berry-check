@@ -39,10 +39,12 @@ export interface CapabilityGraph {
     packageJson?: Record<string, unknown>;
     pyprojectToml?: string;
     requirementsTxt?: string;
+    goMod?: string;
     serverJson?: Record<string, unknown>;
     mcpJson?: Record<string, unknown>;
     envExample?: string;
   };
+  hasContainersOrIaC?: boolean;
   allFiles: string[];
   targetFiles: string[];
   diffHunks: Map<string, string>;
@@ -143,6 +145,8 @@ export interface AdapterStatus {
   durationMs?: number;
   findingsCount?: number;
   category?: string;
+  emitsCategories?: string[];
+  assessedCategories?: string[];
 }
 
 export interface CategoryScore {
@@ -151,6 +155,16 @@ export interface CategoryScore {
   status: 'clean' | 'findings' | 'n/a' | 'not assessed';
   findingsCount: number;
   blockingCount: number;
+  toolsUsed?: string[];
+}
+
+export interface RuntimeReminder {
+  id: string;
+  check: string;
+  category: string;
+  reason: string;
+  howToVerify: string;
+  source: string;
 }
 
 export interface ScanReport {
@@ -165,13 +179,15 @@ export interface ScanReport {
   licensePolicy: LicensePolicy;
   verdict: Verdict;
   exitCode: 0 | 1 | 2;
-  overallScore: number;
+  overallScore: number | null;
   assessedCategoriesCount: number;
+  notAssessedCategoriesCount: number;
   totalCategoriesCount: number;
   capabilities: {
     isGitRepo: boolean;
     languages: string[];
     frameworks: string[];
+    packageManagers: string[];
     activeSurfaces: Record<SurfaceName, string[]>;
     filesScanned: number;
   };
@@ -183,10 +199,12 @@ export interface ScanReport {
     blockingCount: number;
     warningCount: number;
     unverifiedCount: number;
+    runtimeRemindersCount: number;
     deduplicatedCount: number;
   };
   findings: Finding[];
   unverifiedChecks: UnverifiedCheck[];
+  runtimeReminders: RuntimeReminder[];
   auditPackPath?: string;
   aiReview?: string;
 }
@@ -208,6 +226,7 @@ export interface AdapterDescriptor {
   supportsDiff: boolean;
   defaultTimeoutMs: number;
   category: string;
+  emitsCategories?: string[];
   installHint: string;
   isApplicable: (graph: CapabilityGraph) => boolean;
   isRequired?: (graph: CapabilityGraph) => boolean;

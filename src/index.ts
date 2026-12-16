@@ -16,12 +16,18 @@ import { evaluateGate } from './gate.ts';
 import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
 export const BERRYCHECK_VERSION = (() => {
-  try {
-    const pkgPath = fileURLToPath(new URL('./package.json', import.meta.url));
-    return JSON.parse(require('node:fs').readFileSync(pkgPath, 'utf8')).version;
-  } catch {
-    return '0.1.0';
+  for (const rel of ['../package.json', './package.json']) {
+    try {
+      const pkgPath = fileURLToPath(new URL(rel, import.meta.url));
+      if (fs.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+        if (parsed.version) return parsed.version;
+      }
+    } catch {
+      // continue
+    }
   }
+  return '0.1.2';
 })();
 
 export * from './types.ts';
@@ -70,6 +76,8 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
   let filteredFindings = findings;
   let filteredUnverified = unverifiedChecks;
   let filteredStatuses = externalRes.statuses;
+  let filteredReminders = nativeRes.runtimeReminders;
+  let filteredNativeAssessed = nativeRes.assessedCategories;
 
   if (options.adapters?.length || options.categories?.length) {
     const adapterSet = new Set(options.adapters ?? []);
@@ -93,9 +101,26 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
 
     filteredStatuses = externalRes.statuses.filter((s) => {
       if (adapterSet.size > 0 && !adapterSet.has(s.id)) return false;
-      if (categorySet.size > 0 && s.category !== undefined && !categorySet.has(s.category)) return false;
+      if (categorySet.size > 0) {
+        const cats = new Set([
+          ...(s.category ? [s.category] : []),
+          ...(s.emitsCategories ?? []),
+        ]);
+        if (!Array.from(cats).some((c) => categorySet.has(c))) return false;
+      }
       return true;
     });
+
+    filteredReminders = nativeRes.runtimeReminders.filter((r) => {
+      if (adapterSet.size > 0) return false;
+      return categorySet.size === 0 || categorySet.has(r.category);
+    });
+
+    if (adapterSet.size > 0) {
+      filteredNativeAssessed = [];
+    } else if (categorySet.size > 0) {
+      filteredNativeAssessed = filteredNativeAssessed.filter((c) => categorySet.has(c));
+    }
   }
 
   const gate = evaluateGate(
@@ -104,7 +129,11 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     failOn,
     strict,
     graph,
-    filteredStatuses
+    filteredStatuses,
+    {
+      selectedCategories: options.categories,
+      nativeAssessedCategories: filteredNativeAssessed,
+    }
   );
 
   const activeSurfaces = {} as Record<SurfaceName, string[]>;
@@ -140,11 +169,13 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     exitCode: gate.exitCode,
     overallScore: gate.overallScore,
     assessedCategoriesCount: gate.assessedCategoriesCount,
+    notAssessedCategoriesCount: gate.notAssessedCategoriesCount,
     totalCategoriesCount: gate.categories.length,
     capabilities: {
       isGitRepo: graph.isGitRepo,
       languages: graph.languages,
       frameworks: graph.frameworks,
+      packageManagers: graph.packageManagers,
       activeSurfaces,
       filesScanned: graph.targetFiles.length,
     },
@@ -156,10 +187,12 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       blockingCount: gate.blockingCount,
       warningCount: gate.warningCount,
       unverifiedCount: filteredUnverified.length,
+      runtimeRemindersCount: filteredReminders.length,
       deduplicatedCount,
     },
     findings: filteredFindings,
     unverifiedChecks: filteredUnverified,
+    runtimeReminders: filteredReminders,
     auditPackPath,
     aiReview,
   };

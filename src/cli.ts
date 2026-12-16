@@ -37,13 +37,13 @@ Usage:
   npx berry-check init [path]
 
 Options:
-  --diff                   Scope analysis to changed git files (default)
-  --full                   Scan entire repository
+  --full                   Scan entire repository (default)
+  --diff                   Scope analysis to changed git files
   --fail-on <severity>     Blocking threshold: critical | high | medium | low (default: high)
   --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
   --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
   --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo)
-  --allow-npx              Allow running missing JS adapters like ai-shipcheck via npx --yes
+  --allow-npx              Auto-run missing JS/Python/MCP adapters via npx / uvx
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -64,7 +64,7 @@ function parseArgs(argv: string[]): CliOptions {
   let command: CliOptions['command'] = 'scan';
   let targetDir = '.';
   let explainRuleId: string | undefined;
-  let scope: 'diff' | 'full' = 'diff';
+  let scope: 'diff' | 'full' = 'full';
   let failOn: Exclude<Severity, 'warning'> = 'high';
   let format: OutputFormat = 'pretty';
   let strict = false;
