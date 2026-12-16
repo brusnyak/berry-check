@@ -42,7 +42,12 @@ function isCategoryApplicable(category: string, graph: CapabilityGraph): boolean
     case 'Privacy & Compliance':
       return graph.surfaces.authDb.active || graph.surfaces.publicWeb.active || graph.surfaces.billing.active;
     case 'Operations & Distribution':
-      return graph.surfaces.publicWeb.active || graph.surfaces.cliPackage.active || graph.surfaces.billing.active;
+      return (
+        graph.surfaces.publicWeb.active ||
+        graph.surfaces.cliPackage.active ||
+        graph.surfaces.billing.active ||
+        Boolean(graph.hasContainersOrIaC)
+      );
     default:
       return false;
   }

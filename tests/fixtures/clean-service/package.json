@@ -1,0 +1,12 @@
+{
+  "name": "clean-service-fixture",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "stripe": "^16.0.0"
+  }
+}

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isAllowedByLicensePolicy } from './catalog.ts';
+import { isPathIgnored } from '../context.ts';
 import { execBinary, probeVersion, redactSecretSnippet, resolveBinary } from './runner.ts';
 import type {
   AdapterDescriptor,
@@ -241,6 +242,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           for (const item of parsed.findings ?? []) {
             const firstEv = item.evidence?.[0];
             const relPath = (firstEv?.file ?? item.file ?? item.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(relPath, config.ignore)) continue;
             if (diffScoped && relPath !== '.' && !graph.targetFiles.includes(relPath)) {
               continue;
             }
@@ -394,6 +396,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }>;
             for (const item of parsed) {
               const relPath = path.relative(graph.rootDir, path.resolve(graph.rootDir, item.File ?? '')).replace(/\\/g, '/');
+              if (isPathIgnored(relPath, config.ignore)) continue;
               if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
               const line = item.StartLine ?? 1;
               const ruleId = item.RuleID ?? 'secret-leak';
@@ -874,7 +877,17 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             Issues?: Array<{
               severity?: string;
               confidence?: string;
-              cwe?: { id?: string };
+              cwe?: { id?: string; ID?: string };
+              rule_id?: string;
+              details?: string;
+              file?: string;
+              line?: string | number;
+              code?: string;
+            }>;
+            issues?: Array<{
+              severity?: string;
+              confidence?: string;
+              cwe?: { id?: string; ID?: string };
               rule_id?: string;
               details?: string;
               file?: string;
@@ -882,8 +895,9 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               code?: string;
             }>;
           };
-          for (const issue of parsed.Issues ?? []) {
+          for (const issue of parsed.Issues ?? parsed.issues ?? []) {
             const relPath = path.relative(graph.rootDir, path.resolve(graph.rootDir, issue.file ?? '')).replace(/\\/g, '/');
+            if (isPathIgnored(relPath, config.ignore)) continue;
             if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
             const ruleId = issue.rule_id ?? 'G000';
             const sevRaw = (issue.severity ?? 'MEDIUM').toLowerCase();
@@ -891,7 +905,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               sevRaw === 'high' ? 'high' : sevRaw === 'medium' ? 'medium' : 'low';
             const confRaw = (issue.confidence ?? 'MEDIUM').toLowerCase();
             const confidence = confRaw === 'high' ? 0.92 : confRaw === 'medium' ? 0.78 : 0.65;
-            const line = Number(issue.line) || 1;
+            const line = Number.parseInt(String(issue.line ?? '1'), 10) || 1;
+            const cweId = issue.cwe?.ID ?? issue.cwe?.id;
             const category =
               ruleId === 'G201' || ruleId === 'G202'
                 ? 'Database & Data Safety'
@@ -910,7 +925,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               path: relPath || '.',
               line,
               snippet: issue.code?.trim().slice(0, 180),
-              findingClass: issue.cwe?.id ? `cwe-${issue.cwe.id}` : `gosec:${ruleId}`,
+              findingClass: cweId ? `cwe-${cweId}` : `gosec:${ruleId}`,
               dedupKey: '',
               detectedBy: ['gosec'],
               remediation: `Resolve gosec ${ruleId} in ${relPath}:${line}.`,
@@ -934,7 +949,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           licenseTier: adapter.licenseTier,
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
-          assessedCategories: ranOk ? ['Security & Secrets', 'Database & Data Safety'] : [],
+          assessedCategories: ranOk ? (adapter.emitsCategories ?? ['Security & Secrets', 'Database & Data Safety']) : [],
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -998,7 +1013,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }>;
           };
           for (const r of parsed.results ?? []) {
-            const relPath = (r.path ?? '.').replace(/\\/g, '/');
+            const relPath = (r.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(relPath, config.ignore)) continue;
             const line = r.start?.line ?? 1;
             const checkId = r.check_id ?? 'opengrep-rule';
             const cweRaw = r.extra?.metadata?.cwe;
@@ -1114,7 +1130,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }>;
           };
           for (const r of parsed.results ?? []) {
-            const relPath = (r.path ?? '.').replace(/\\/g, '/');
+            const relPath = (r.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(relPath, config.ignore)) continue;
             const line = r.start?.line ?? 1;
             const checkId = r.check_id ?? 'semgrep-rule';
             const cweRaw = r.extra?.metadata?.cwe;
@@ -1334,10 +1351,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                 Severity?: string;
                 Title?: string;
               }>;
+              Misconfigurations?: Array<{
+                ID?: string;
+                AVDID?: string;
+                Title?: string;
+                Description?: string;
+                Message?: string;
+                Resolution?: string;
+                Severity?: string;
+                Status?: string;
+                CauseMetadata?: { StartLine?: number };
+              }>;
             }>;
           };
           for (const result of parsed.Results ?? []) {
-            const target = (result.Target ?? '.').replace(/\\/g, '/');
+            const target = (result.Target ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(target, config.ignore)) continue;
             for (const v of result.Vulnerabilities ?? []) {
               const sev = (v.Severity ?? 'MEDIUM').toLowerCase();
               const mapped: Severity =
@@ -1362,6 +1391,30 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                   : `Audit ${v.PkgName} usage for mitigation.`,
               });
             }
+
+            for (const m of result.Misconfigurations ?? []) {
+              if (m.Status === 'PASS') continue;
+              const sev = (m.Severity ?? 'MEDIUM').toLowerCase();
+              const mapped: Severity =
+                sev === 'critical' ? 'critical' : sev === 'high' ? 'high' : sev === 'medium' ? 'medium' : 'low';
+              const misconfigId = m.AVDID ?? m.ID ?? 'MISCONFIG';
+              const line = m.CauseMetadata?.StartLine ?? 1;
+              findings.push({
+                id: `TRIVY-${misconfigId}-${target}:${line}`,
+                ruleId: `trivy:${misconfigId}`,
+                title: `${misconfigId}: ${m.Title ?? 'Container/IaC misconfiguration'}`,
+                description: m.Message ?? m.Description ?? `Trivy flagged IaC misconfiguration ${misconfigId}.`,
+                category: 'Operations & Distribution',
+                severity: mapped,
+                confidence: 0.91,
+                path: target,
+                line,
+                findingClass: `iac:${misconfigId}`,
+                dedupKey: '',
+                detectedBy: ['trivy'],
+                remediation: m.Resolution ?? `Resolve Trivy rule ${misconfigId} in ${target}.`,
+              });
+            }
           }
         } catch {
           // ignore
@@ -1381,7 +1434,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           licenseTier: adapter.licenseTier,
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
-          assessedCategories: ranOk ? ['Security & Secrets'] : [],
+          assessedCategories: ranOk
+            ? graph.hasContainersOrIaC
+              ? ['Security & Secrets', 'Operations & Distribution']
+              : ['Security & Secrets']
+            : [],
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -1429,17 +1486,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
 
       if (res.stdout.trim()) {
         try {
-          const parsed = JSON.parse(res.stdout) as Record<string, Array<{
-            id?: string;
-            title?: string;
-            description?: string;
-            filename?: string;
-            line_number?: number;
-            cwe_ids?: string[];
-          }>>;
+          const parsed = JSON.parse(res.stdout) as {
+            critical?: Array<{ id?: string; title?: string; description?: string; filename?: string; line_number?: number; cwe_ids?: string[] }>;
+            high?: Array<{ id?: string; title?: string; description?: string; filename?: string; line_number?: number; cwe_ids?: string[] }>;
+            medium?: Array<{ id?: string; title?: string; description?: string; filename?: string; line_number?: number; cwe_ids?: string[] }>;
+            low?: Array<{ id?: string; title?: string; description?: string; filename?: string; line_number?: number; cwe_ids?: string[] }>;
+            findings?: Array<{
+              id?: string;
+              title?: string;
+              description?: string;
+              severity?: string;
+              filename?: string;
+              line_number?: number;
+              location?: { file?: string; line?: number; snippet?: string };
+              cwe_ids?: string[];
+            }>;
+          };
+
           for (const sevKey of ['critical', 'high', 'medium', 'low'] as const) {
             for (const item of parsed[sevKey] ?? []) {
-              const relPath = (item.filename ?? '.').replace(/\\/g, '/');
+              const relPath = (item.filename ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+              if (isPathIgnored(relPath, config.ignore)) continue;
               const line = item.line_number ?? 1;
               findings.push({
                 id: `BEARER-${item.id ?? 'RULE'}-${relPath}:${line}`,
@@ -1451,12 +1518,37 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                 confidence: 0.88,
                 path: relPath,
                 line,
-                findingClass: item.cwe_ids?.[0] ? `cwe-${item.cwe_ids[0]}` : `bearer:${item.id}`,
+                findingClass: item.cwe_ids?.[0] ? `cwe-${item.cwe_ids[0].replace(/^CWE-/i, '')}` : `bearer:${item.id}`,
                 dedupKey: '',
                 detectedBy: ['bearer'],
                 remediation: 'Sanitize, redact, or encrypt sensitive data before external sink.',
               });
             }
+          }
+
+          for (const item of parsed.findings ?? []) {
+            const relPath = (item.location?.file ?? item.filename ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(relPath, config.ignore)) continue;
+            const line = item.location?.line ?? item.line_number ?? 1;
+            const sevRaw = (item.severity ?? 'medium').toLowerCase();
+            const severity: Severity =
+              sevRaw === 'critical' ? 'critical' : sevRaw === 'high' ? 'high' : sevRaw === 'low' ? 'low' : 'medium';
+            findings.push({
+              id: `BEARER-${item.id ?? 'RULE'}-${relPath}:${line}`,
+              ruleId: `bearer:${item.id ?? 'rule'}`,
+              title: item.title ?? 'Bearer dataflow finding',
+              description: item.description ?? 'Sensitive dataflow finding.',
+              category: 'Privacy & Compliance',
+              severity,
+              confidence: 0.88,
+              path: relPath,
+              line,
+              snippet: item.location?.snippet?.trim().slice(0, 180),
+              findingClass: item.cwe_ids?.[0] ? `cwe-${item.cwe_ids[0].replace(/^CWE-/i, '')}` : `bearer:${item.id}`,
+              dedupKey: '',
+              detectedBy: ['bearer'],
+              remediation: 'Sanitize, redact, or encrypt sensitive data before external sink.',
+            });
           }
         } catch {
           // ignore
@@ -1809,19 +1901,68 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
 
       if (res.stdout.trim()) {
         try {
-          const parsed = JSON.parse(res.stdout) as {
-            issues?: Array<{ code?: string; message?: string; severity?: string; tool?: string }>;
+          type McpIssue = {
+            id?: string;
+            code?: string;
+            title?: string;
+            message?: string;
+            description?: string;
+            remediation?: string;
+            severity?: string;
+            tool?: string;
+            server?: string;
           };
-          for (const issue of parsed.issues ?? []) {
-            const code = issue.code ?? 'MCP-SCAN';
+          const parsed = JSON.parse(res.stdout) as
+            | {
+                issues?: McpIssue[];
+                servers?: Array<{ name?: string; issues?: McpIssue[] }>;
+              }
+            | Record<string, { servers?: Array<{ name?: string; issues?: McpIssue[] }>; issues?: McpIssue[] }>;
+
+          const collected: McpIssue[] = [];
+          if (Array.isArray((parsed as { issues?: McpIssue[] }).issues)) {
+            collected.push(...((parsed as { issues?: McpIssue[] }).issues ?? []));
+          }
+          if (Array.isArray((parsed as { servers?: Array<{ name?: string; issues?: McpIssue[] }> }).servers)) {
+            for (const srv of (parsed as { servers?: Array<{ name?: string; issues?: McpIssue[] }> }).servers ?? []) {
+              for (const issue of srv.issues ?? []) {
+                collected.push({ ...issue, server: issue.server ?? srv.name });
+              }
+            }
+          }
+          for (const [key, val] of Object.entries(parsed)) {
+            if (key === 'issues' || key === 'servers' || key === 'summary' || key === 'scan_metadata') continue;
+            if (val && typeof val === 'object' && !Array.isArray(val)) {
+              const entry = val as { servers?: Array<{ name?: string; issues?: McpIssue[] }>; issues?: McpIssue[] };
+              for (const issue of entry.issues ?? []) collected.push(issue);
+              for (const srv of entry.servers ?? []) {
+                for (const issue of srv.issues ?? []) {
+                  collected.push({ ...issue, server: issue.server ?? srv.name });
+                }
+              }
+            }
+          }
+
+          for (const issue of collected) {
+            const code = issue.code ?? issue.id ?? 'MCP-SCAN';
             const sevRaw = (issue.severity ?? 'high').toLowerCase();
             const severity: Severity =
-              sevRaw === 'critical' ? 'critical' : sevRaw === 'medium' ? 'medium' : 'high';
+              sevRaw === 'critical' ? 'critical' : sevRaw === 'medium' ? 'medium' : sevRaw === 'low' ? 'low' : 'high';
+            const targetName = issue.tool ?? issue.server ?? 'server';
             findings.push({
-              id: `MCPSCAN-${code}-${issue.tool ?? 'server'}`,
+              id: `MCPSCAN-${code}-${targetName}`,
               ruleId: `mcp-scan:${code}`,
-              title: issue.tool ? `${code} in MCP tool "${issue.tool}"` : `MCP security issue (${code})`,
-              description: issue.message ?? 'mcp-scan flagged a potential tool poisoning or prompt injection risk.',
+              title:
+                issue.title ??
+                (issue.tool
+                  ? `${code} in MCP tool "${issue.tool}"`
+                  : issue.server
+                    ? `${code} in MCP server "${issue.server}"`
+                    : `MCP security issue (${code})`),
+              description:
+                issue.description ??
+                issue.message ??
+                'mcp-scan flagged a potential tool poisoning or prompt injection risk.',
               category: 'MCP & Tool Boundaries',
               severity,
               confidence: 0.9,
@@ -1830,7 +1971,9 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               findingClass: `mcp:${code}`,
               dedupKey: '',
               detectedBy: ['mcp-scan'],
-              remediation: 'Audit MCP tool descriptions, pin server versions, and sanitize untrusted arguments.',
+              remediation:
+                issue.remediation ??
+                'Audit MCP tool descriptions, pin server versions, and sanitize untrusted arguments.',
             });
           }
         } catch {

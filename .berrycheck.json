@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "failOn": "high",
+  "strict": false,
+  "licensePolicy": "local-byo",
+  "allowNpx": false,
+  "ignore": [
+    "tests/fixtures/**"
+  ]
+}

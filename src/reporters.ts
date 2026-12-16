@@ -44,6 +44,7 @@ function selectFindingsForPretty(findings: Finding[]): {
   visible: Finding[];
   omittedCves: number;
   omittedTail: number;
+  omittedFindings: Finding[];
 } {
   const isLockfileCve = (f: Finding) =>
     f.ruleId.startsWith('npm-audit:') ||
@@ -54,6 +55,7 @@ function selectFindingsForPretty(findings: Finding[]): {
 
   const cveBuckets = new Map<string, number>();
   const compacted: Finding[] = [];
+  const omittedFindings: Finding[] = [];
   let omittedCves = 0;
 
   for (const f of findings) {
@@ -62,6 +64,7 @@ function selectFindingsForPretty(findings: Finding[]): {
       const count = cveBuckets.get(bucketKey) ?? 0;
       if (count >= MAX_LOCKFILE_CVES_IN_PRETTY) {
         omittedCves++;
+        omittedFindings.push(f);
         continue;
       }
       cveBuckets.set(bucketKey, count + 1);
@@ -70,8 +73,10 @@ function selectFindingsForPretty(findings: Finding[]): {
   }
 
   const visible = compacted.slice(0, MAX_PRETTY_FINDINGS);
-  const omittedTail = Math.max(0, compacted.length - visible.length);
-  return { visible, omittedCves, omittedTail };
+  const tail = compacted.slice(MAX_PRETTY_FINDINGS);
+  const omittedTail = tail.length;
+  omittedFindings.push(...tail);
+  return { visible, omittedCves, omittedTail, omittedFindings };
 }
 
 export function formatPrettyReport(report: ScanReport): string {
@@ -120,7 +125,7 @@ export function formatPrettyReport(report: ScanReport): string {
     .map((a) => a.id);
   const adapterLine = [
     ranAdapters.length > 0 ? ranAdapters.join(', ') : 'native analyzers only',
-    missingApplicable.length > 0 ? ansi(`(not installed: ${missingApplicable.join(', ')})`, '90') : '',
+    missingApplicable.length > 0 ? ansi(`(optional not installed: ${missingApplicable.join(', ')})`, '90') : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -151,7 +156,7 @@ export function formatPrettyReport(report: ScanReport): string {
     lines.push(`  ${ansi('Findings', '1')}`);
     lines.push('');
 
-    const { visible, omittedCves, omittedTail } = selectFindingsForPretty(report.findings);
+    const { visible, omittedCves, omittedTail, omittedFindings } = selectFindingsForPretty(report.findings);
 
     for (const f of visible) {
       const sevLabel =
@@ -184,8 +189,15 @@ export function formatPrettyReport(report: ScanReport): string {
 
     const totalOmitted = omittedCves + omittedTail;
     if (totalOmitted > 0) {
+      const counts = { critical: 0, high: 0, medium: 0, low: 0, warning: 0 };
+      for (const f of omittedFindings) counts[f.severity]++;
+      const breakdown = (['critical', 'high', 'medium', 'low', 'warning'] as const)
+        .filter((k) => counts[k] > 0)
+        .map((k) => `${counts[k]} ${k}`)
+        .join(', ');
+      const suffix = breakdown ? ` (${breakdown})` : '';
       lines.push(
-        `  ${ansi(`… and ${totalOmitted} more finding(s). Run with --format json or --format markdown for the full list.`, '90')}`
+        `  ${ansi(`… and ${totalOmitted} more finding(s)${suffix}. Run with --format json or --format markdown for the full list.`, '90')}`
       );
       lines.push('');
     }

@@ -15,6 +15,67 @@ function findLineNumber(content: string, regex: RegExp): number {
   return 1;
 }
 
+function hasSignatureVerification(content: string): boolean {
+  return /constructEvent|constructEventAsync|webhooks\.verify|verifyWebhook|timingSafeEqual|Stripe-Signature/i.test(
+    content
+  );
+}
+
+function hasDelegatedVerifiedHandler(
+  relFile: string,
+  content: string,
+  rootDir: string,
+  verifiedFiles: Map<string, boolean>
+): boolean {
+  const importRe = /import\s+(?:\{([^}]+)\}|([A-Za-z_$][\w$]*))\s+from\s+['"](\.[^'"]+)['"]/g;
+  let match: RegExpExecArray | null;
+  while ((match = importRe.exec(content)) !== null) {
+    const rawNames = (match[1] ?? match[2] ?? '')
+      .split(',')
+      .map((part) => part.trim().split(/\s+as\s+/i).pop()?.trim() ?? '')
+      .filter(Boolean);
+    const importSpec = match[3];
+    const baseDir = path.posix.dirname(relFile.replace(/\\/g, '/'));
+    const rawTarget = path.posix.normalize(path.posix.join(baseDir, importSpec));
+    const candidates = [
+      rawTarget,
+      `${rawTarget}.ts`,
+      `${rawTarget}.tsx`,
+      `${rawTarget}.js`,
+      `${rawTarget}.mjs`,
+      rawTarget.replace(/\.js$/, '.ts'),
+      `${rawTarget}/index.ts`,
+      `${rawTarget}/index.js`,
+    ];
+
+    let targetVerified = false;
+    for (const cand of candidates) {
+      if (verifiedFiles.has(cand)) {
+        targetVerified = Boolean(verifiedFiles.get(cand));
+        if (targetVerified) break;
+      } else {
+        const text = safeReadText(path.join(rootDir, cand));
+        if (text !== null) {
+          const ok = hasSignatureVerification(text);
+          verifiedFiles.set(cand, ok);
+          if (ok) {
+            targetVerified = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (targetVerified && rawNames.length > 0) {
+      const mountsImported = rawNames.some((name) =>
+        new RegExp(`(?:post|use)\\s*\\([^;\\n]*\\b${name}\\b`, 'i').test(content)
+      );
+      if (mountsImported) return true;
+    }
+  }
+  return false;
+}
+
 export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
   if (!graph.surfaces.billing.active) return [];
   const findings: Finding[] = [];
@@ -23,6 +84,7 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
   const allCodeFiles = graph.allFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|go|sql)$/i.test(f));
 
   const webhookFiles: Array<{ file: string; content: string }> = [];
+  const verifiedFiles = new Map<string, boolean>();
   let hasIdempotencyPattern = false;
   let hasCheckoutCompleted = false;
   let hasSubscriptionLifecycle = false;
@@ -30,6 +92,7 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
   for (const rel of allCodeFiles) {
     const content = safeReadText(path.join(graph.rootDir, rel));
     if (!content) continue;
+    verifiedFiles.set(rel.replace(/\\/g, '/'), hasSignatureVerification(content));
 
     if (/webhook/i.test(rel) || /stripe.*webhook|constructEvent|Stripe-Signature|paddle.*webhook|polar.*webhook/i.test(content)) {
       webhookFiles.push({ file: rel, content });
@@ -50,9 +113,11 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
     if (!isTarget) continue;
 
     // 1. Missing signature verification
-    const hasSigVerify = /constructEvent|constructEventAsync|webhooks\.verify|verifyWebhook|timingSafeEqual|Stripe-Signature/i.test(content);
+    const hasSigVerify =
+      hasSignatureVerification(content) ||
+      hasDelegatedVerifiedHandler(file, content, graph.rootDir, verifiedFiles);
     if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
-      const line = findLineNumber(content, /post\(|POST|webhook/i);
+      const line = findLineNumber(content, /app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post|post\(/i);
       findings.push({
         id: `BILL-001-${file}:${line}`,
         ruleId: 'berry:billing-unsigned-webhook',

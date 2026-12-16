@@ -29,6 +29,16 @@ async function tryGit(rootDir: string, args: string[]): Promise<string | null> {
   }
 }
 
+export function isPathIgnored(relPath: string, ignorePatterns: string[] = []): boolean {
+  const normalized = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!normalized || normalized === '.') return false;
+  const segments = normalized.split('/');
+  if (segments.some((seg) => DEFAULT_IGNORE_DIRS.has(seg))) {
+    return true;
+  }
+  return matchesIgnore(normalized, ignorePatterns);
+}
+
 function matchesIgnore(relPath: string, ignorePatterns: string[]): boolean {
   const normalized = relPath.replace(/\\/g, '/');
   for (const rawPattern of ignorePatterns) {

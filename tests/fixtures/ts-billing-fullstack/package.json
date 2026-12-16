@@ -1,0 +1,12 @@
+{
+  "name": "ts-billing-fullstack-fixture",
+  "version": "1.0.0",
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "@prisma/client": "^5.10.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.0",
+    "jsonwebtoken": "^9.0.0",
+    "stripe": "^16.0.0"
+  }
+}

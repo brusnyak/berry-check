@@ -27,7 +27,7 @@ export const BERRYCHECK_VERSION = (() => {
       // continue
     }
   }
-  return '0.1.2';
+  return '0.1.4';
 })();
 
 export * from './types.ts';
