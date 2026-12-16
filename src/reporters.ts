@@ -20,17 +20,6 @@ function ansi(text: string, code: string): string {
   return `\x1b[${code}m${text}\x1b[0m`;
 }
 
-function renderProgressBar(cat: CategoryScore): string {
-  const width = 16;
-  if (cat.score === null) {
-    return ansi('·'.repeat(width), '90');
-  }
-  const filled = Math.round((cat.score / 100) * width);
-  const empty = width - filled;
-  const colorCode = cat.score >= 85 ? '32' : cat.score >= 55 ? '33' : '31';
-  return ansi('█'.repeat(filled), colorCode) + ansi('░'.repeat(empty), '90');
-}
-
 function readSourceLine(rootDir: string, relPath: string, lineNum: number): string | null {
   if (!relPath || relPath === '.') return null;
   const content = safeReadText(path.join(rootDir, relPath));
@@ -89,19 +78,10 @@ export function formatPrettyReport(report: ScanReport): string {
         ? ansi('  CONDITIONAL GO  ', '43;30;1')
         : ansi('  NO-GO  ', '41;37;1');
 
-  const scoreLabel =
-    report.overallScore === null
-      ? 'unscored'
-      : `${report.overallScore}/100`;
-  const notAssessedNote =
-    report.notAssessedCategoriesCount > 0
-      ? ` · ${report.notAssessedCategoriesCount} not assessed`
-      : '';
-  const scoreSummary = `${ansi(scoreLabel, '1')} across ${report.assessedCategoriesCount}/${report.totalCategoriesCount} assessed categories${notAssessedNote}`;
   const repoLabel = ansi(path.basename(report.targetDir) || report.targetDir, '90');
 
   lines.push('');
-  lines.push(`  ${badgeText}  ${scoreSummary}    ${repoLabel}`);
+  lines.push(`  ${badgeText}    ${repoLabel}`);
   lines.push('');
 
   const stackParts = [
@@ -132,23 +112,16 @@ export function formatPrettyReport(report: ScanReport): string {
   lines.push(`  ${ansi('Adapters:', '90')} ${adapterLine}`);
   lines.push('');
 
-  // Category score bar table
-  for (const cat of report.categories) {
-    const label = cat.category.padEnd(28);
-    const bar = renderProgressBar(cat);
-    if (cat.status === 'not assessed') {
-      lines.push(`  ${ansi(label, '90')} ${bar}  ${ansi('not assessed', '33')}`);
-    } else if (cat.score === null) {
-      lines.push(`  ${ansi(label, '90')} ${bar}  ${ansi(' n/a', '90')}`);
-    } else {
-      const scoreStr = String(cat.score).padStart(3);
-      const countText =
-        cat.findingsCount === 0
-          ? ansi('clean', '90')
-          : `${cat.findingsCount} ${cat.findingsCount === 1 ? 'finding' : 'findings'}`;
-      lines.push(`  ${label} ${bar}  ${scoreStr}  ${countText}`);
-    }
+  // Category status (plain labels, no invented scores)
+  lines.push(`  ${ansi('Categories:', '90')}`);
+  for (const c of report.categories) {
+    const countText =
+      c.findingsCount === 0
+        ? ansi('clean', '90')
+        : `${c.findingsCount} ${c.findingsCount === 1 ? 'finding' : 'findings'}`;
+    lines.push(`    ${c.category.padEnd(32)} ${c.status}  ${countText}`);
   }
+  lines.push('');
 
   // Findings block
   if (report.findings.length > 0) {
@@ -272,9 +245,8 @@ export function formatJsonReport(report: ScanReport): string {
 
 export function formatMarkdownReport(report: ScanReport): string {
   const lines: string[] = [];
-  const scoreLabel = report.overallScore === null ? 'unscored' : `${report.overallScore}/100`;
   lines.push(
-    `# BerryCheck Report — **${report.verdict}** (${scoreLabel} · Exit \`${report.exitCode}\`)`
+    `# BerryCheck Report — **${report.verdict}** (Exit \`${report.exitCode}\`)`
   );
   lines.push('');
   lines.push(
@@ -282,21 +254,24 @@ export function formatMarkdownReport(report: ScanReport): string {
   );
   lines.push(`- **Languages:** ${report.capabilities.languages.join(', ') || 'none'}`);
   lines.push(
-    `- **Summary:** ${report.summary.totalFindings} findings (${report.summary.blockingCount} blocking, ${report.summary.warningCount} warnings), ${report.summary.unverifiedCount} unverified checks, ${report.notAssessedCategoriesCount} categories not assessed`
+    `- **Summary:** ${report.summary.totalFindings} findings (${report.summary.blockingCount} blocking, ${report.summary.warningCount} warnings), ${report.summary.unverifiedCount} unverified checks`
   );
   lines.push('');
 
-  lines.push('## Categories');
-  lines.push('');
-  lines.push('| Category | Score | Status | Tools |');
-  lines.push('| :--- | :--- | :--- | :--- |');
-  for (const c of report.categories) {
-    const scoreCol = c.score === null ? (c.status === 'not assessed' ? 'not assessed' : 'n/a') : `${c.score}/100`;
-    const statusCol = c.findingsCount === 0 ? c.status : `${c.findingsCount} findings`;
-    const toolsCol = c.toolsUsed?.join(', ') || '—';
-    lines.push(`| ${c.category} | ${scoreCol} | ${statusCol} | ${toolsCol} |`);
+  const byCategory: Record<string, number> = {};
+  for (const f of report.findings) {
+    byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
   }
-  lines.push('');
+  if (report.findings.length > 0) {
+    lines.push('## Findings by Category');
+    lines.push('');
+    lines.push('| Category | Findings |');
+    lines.push('| :--- | :--- |');
+    for (const [cat, count] of Object.entries(byCategory)) {
+      lines.push(`| ${cat} | ${count} |`);
+    }
+    lines.push('');
+  }
 
   if (report.findings.length > 0) {
     lines.push('## Findings');

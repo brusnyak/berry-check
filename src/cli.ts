@@ -43,7 +43,8 @@ Options:
   --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
   --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
   --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo)
-  --allow-npx              Auto-run missing JS/Python/MCP adapters via npx / uvx
+  --allow-npx              Auto-run missing JS/Python/MCP adapters via npx / uvx (default: on)
+  --no-allow-npx           Disable auto-run of missing adapters via npx / uvx
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -59,7 +60,7 @@ Exit Codes:
   2  Configuration, argument, or runtime error
 `.trim();
 
-function parseArgs(argv: string[]): CliOptions {
+export function parseArgs(argv: string[]): CliOptions {
   const args = [...argv];
   let command: CliOptions['command'] = 'scan';
   let targetDir = '.';
@@ -69,7 +70,7 @@ function parseArgs(argv: string[]): CliOptions {
   let format: OutputFormat = 'pretty';
   let strict = false;
   let exec = false;
-  let allowNpx = false;
+  let allowNpx = true;
   let ossOnly = false;
   let auditPack = false;
   let auditPackDir = '.berrycheck';
@@ -150,6 +151,8 @@ function parseArgs(argv: string[]): CliOptions {
       exec = true;
     } else if (arg === '--allow-npx') {
       allowNpx = true;
+    } else if (arg === '--no-allow-npx') {
+      allowNpx = false;
     } else if (arg === '--oss-only') {
       ossOnly = true;
     } else if (arg === '--ai-review') {

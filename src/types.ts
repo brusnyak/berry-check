@@ -179,10 +179,6 @@ export interface ScanReport {
   licensePolicy: LicensePolicy;
   verdict: Verdict;
   exitCode: 0 | 1 | 2;
-  overallScore: number | null;
-  assessedCategoriesCount: number;
-  notAssessedCategoriesCount: number;
-  totalCategoriesCount: number;
   capabilities: {
     isGitRepo: boolean;
     languages: string[];

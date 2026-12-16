@@ -213,10 +213,6 @@ describe('reporting clarity & compaction', () => {
       licensePolicy: 'local-byo',
       verdict: 'NO-GO',
       exitCode: 1,
-      overallScore: 50,
-      assessedCategoriesCount: 2,
-      notAssessedCategoriesCount: 1,
-      totalCategoriesCount: 9,
       capabilities: {
         isGitRepo: true,
         languages: ['typescript'],
@@ -233,9 +229,9 @@ describe('reporting clarity & compaction', () => {
         filesScanned: 10,
       },
       categories: [
-        { category: 'Security & Secrets', score: 0, status: 'findings', findingsCount: 8, blockingCount: 8 },
+        { category: 'Security & Secrets', score: null, status: 'findings', findingsCount: 8, blockingCount: 8 },
         { category: 'Auth & Access Control', score: null, status: 'not assessed', findingsCount: 0, blockingCount: 0 },
-        { category: 'Reliability & Tests', score: 100, status: 'clean', findingsCount: 0, blockingCount: 0 },
+        { category: 'Reliability & Tests', score: null, status: 'clean', findingsCount: 0, blockingCount: 0 },
       ],
       adapters: [],
       summary: {
