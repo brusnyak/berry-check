@@ -167,10 +167,6 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     licensePolicy,
     verdict: gate.verdict,
     exitCode: gate.exitCode,
-    overallScore: gate.overallScore,
-    assessedCategoriesCount: gate.assessedCategoriesCount,
-    notAssessedCategoriesCount: gate.notAssessedCategoriesCount,
-    totalCategoriesCount: gate.categories.length,
     capabilities: {
       isGitRepo: graph.isGitRepo,
       languages: graph.languages,

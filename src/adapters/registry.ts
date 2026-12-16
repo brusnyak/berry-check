@@ -380,43 +380,49 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const diffScoped = isDiffScoped(graph, options);
+      let parsedOk = false;
 
       try {
         if (fs.existsSync(tmpReport)) {
           const raw = fs.readFileSync(tmpReport, 'utf8').trim();
           if (raw) {
-            const parsed = JSON.parse(raw) as Array<{
-              RuleID?: string;
-              Description?: string;
-              File?: string;
-              StartLine?: number;
-              EndLine?: number;
-              Secret?: string;
-              Match?: string;
-            }>;
-            for (const item of parsed) {
-              const relPath = path.relative(graph.rootDir, path.resolve(graph.rootDir, item.File ?? '')).replace(/\\/g, '/');
-              if (isPathIgnored(relPath, config.ignore)) continue;
-              if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
-              const line = item.StartLine ?? 1;
-              const ruleId = item.RuleID ?? 'secret-leak';
-              findings.push({
-                id: `GL-${ruleId}-${relPath}:${line}`,
-                ruleId: `gitleaks:${ruleId}`,
-                title: item.Description || `Hardcoded secret (${ruleId})`,
-                description: `Gitleaks detected a potential credential matching rule "${ruleId}".`,
-                category: 'Security & Secrets',
-                severity: 'critical',
-                confidence: 0.95,
-                path: relPath || '.',
-                line,
-                endLine: item.EndLine ?? line,
-                snippet: redactSecretSnippet(item.Match || item.Secret || ''),
-                findingClass: 'hardcoded-secret',
-                dedupKey: '',
-                detectedBy: ['gitleaks'],
-                remediation: 'Remove the secret from source, rotate the credential immediately, and load it from environment secrets.',
-              });
+            try {
+              const parsed = JSON.parse(raw) as Array<{
+                RuleID?: string;
+                Description?: string;
+                File?: string;
+                StartLine?: number;
+                EndLine?: number;
+                Secret?: string;
+                Match?: string;
+              }>;
+              parsedOk = true;
+              for (const item of parsed) {
+                const relPath = path.relative(graph.rootDir, path.resolve(graph.rootDir, item.File ?? '')).replace(/\\/g, '/');
+                if (isPathIgnored(relPath, config.ignore)) continue;
+                if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
+                const line = item.StartLine ?? 1;
+                const ruleId = item.RuleID ?? 'secret-leak';
+                findings.push({
+                  id: `GL-${ruleId}-${relPath}:${line}`,
+                  ruleId: `gitleaks:${ruleId}`,
+                  title: item.Description || `Hardcoded secret (${ruleId})`,
+                  description: `Gitleaks detected a potential credential matching rule "${ruleId}".`,
+                  category: 'Security & Secrets',
+                  severity: 'critical',
+                  confidence: 0.95,
+                  path: relPath || '.',
+                  line,
+                  endLine: item.EndLine ?? line,
+                  snippet: redactSecretSnippet(item.Match || item.Secret || ''),
+                  findingClass: 'hardcoded-secret',
+                  dedupKey: '',
+                  detectedBy: ['gitleaks'],
+                  remediation: 'Remove the secret from source, rotate the credential immediately, and load it from environment secrets.',
+                });
+              }
+            } catch {
+              // ignore malformed JSON
             }
           }
         }
@@ -430,7 +436,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'gitleaks',
         findings,
@@ -540,44 +546,50 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       ];
       const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       try {
         if (res.stdout.trim()) {
-          const parsed = JSON.parse(res.stdout) as Array<{
-            code?: string;
-            message?: string;
-            filename?: string;
-            location?: { row?: number; column?: number };
-            end_location?: { row?: number };
-          }>;
-          for (const item of parsed) {
-            const code = item.code ?? 'RUFF';
-            const relPath = path.relative(graph.rootDir, item.filename ?? '').replace(/\\/g, '/');
-            const line = item.location?.row ?? 1;
-            const meta = classifyRuffRule(code);
-            findings.push({
-              id: `RUFF-${code}-${relPath}:${line}`,
-              ruleId: `ruff:${code}`,
-              title: `${code}: ${item.message ?? 'Python rule violation'}`,
-              description: item.message ?? 'Ruff static analysis finding.',
-              category: meta.category,
-              severity: meta.severity,
-              confidence: 0.9,
-              path: relPath || '.',
-              line,
-              endLine: item.end_location?.row ?? line,
-              findingClass: meta.findingClass,
-              dedupKey: '',
-              detectedBy: ['ruff'],
-              remediation: `Resolve Ruff rule ${code} in ${relPath}.`,
-            });
+          try {
+            const parsed = JSON.parse(res.stdout) as Array<{
+              code?: string;
+              message?: string;
+              filename?: string;
+              location?: { row?: number; column?: number };
+              end_location?: { row?: number };
+            }>;
+            parsedOk = true;
+            for (const item of parsed) {
+              const code = item.code ?? 'RUFF';
+              const relPath = path.relative(graph.rootDir, item.filename ?? '').replace(/\\/g, '/');
+              const line = item.location?.row ?? 1;
+              const meta = classifyRuffRule(code);
+              findings.push({
+                id: `RUFF-${code}-${relPath}:${line}`,
+                ruleId: `ruff:${code}`,
+                title: `${code}: ${item.message ?? 'Python rule violation'}`,
+                description: item.message ?? 'Ruff static analysis finding.',
+                category: meta.category,
+                severity: meta.severity,
+                confidence: 0.9,
+                path: relPath || '.',
+                line,
+                endLine: item.end_location?.row ?? line,
+                findingClass: meta.findingClass,
+                dedupKey: '',
+                detectedBy: ['ruff'],
+                remediation: `Resolve Ruff rule ${code} in ${relPath}.`,
+              });
+            }
+          } catch {
+            // ignore malformed JSON
           }
         }
       } catch {
         // ignore
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'ruff',
         findings,
@@ -653,6 +665,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const manifestPath = reqFile ?? 'pyproject.toml';
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -669,6 +682,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                   vulns?: Array<{ id?: string; fix_versions?: string[]; description?: string }>;
                 }>;
               };
+          parsedOk = true;
           const deps = Array.isArray(parsed) ? parsed : parsed.dependencies ?? [];
           for (const dep of deps) {
             const pkgName = dep.name ?? 'package';
@@ -695,11 +709,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'pip-audit',
         findings,
@@ -759,6 +773,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       );
       const findings: Finding[] = [];
       const osvMeta = new Map<string, { summary?: string; aliases?: string[] }>();
+      let parsedOk = false;
 
       // govulncheck emits a stream of JSON objects
       const chunks = res.stdout.split(/\n(?=\{)/);
@@ -777,6 +792,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               }>;
             };
           };
+          parsedOk = true;
           if (obj.osv?.id) {
             osvMeta.set(obj.osv.id, { summary: obj.osv.summary, aliases: obj.osv.aliases });
           }
@@ -811,7 +827,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'govulncheck',
         findings,
@@ -870,6 +886,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       );
       const findings: Finding[] = [];
       const diffScoped = isDiffScoped(graph, options);
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -895,6 +912,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               code?: string;
             }>;
           };
+          parsedOk = true;
           for (const issue of parsed.Issues ?? parsed.issues ?? []) {
             const relPath = path.relative(graph.rootDir, path.resolve(graph.rootDir, issue.file ?? '')).replace(/\\/g, '/');
             if (isPathIgnored(relPath, config.ignore)) continue;
@@ -932,11 +950,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             });
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'gosec',
         findings,
@@ -1000,6 +1018,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -1012,6 +1031,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               extra?: { severity?: string; message?: string; lines?: string; metadata?: { cwe?: string[] | string } };
             }>;
           };
+          parsedOk = true;
           for (const r of parsed.results ?? []) {
             const relPath = (r.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
             if (isPathIgnored(relPath, config.ignore)) continue;
@@ -1038,11 +1058,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             });
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'opengrep',
         findings,
@@ -1103,6 +1123,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const unverifiedChecks: UnverifiedCheck[] = [];
+      let parsedOk = false;
 
       if (res.timedOut || res.spawnError) {
         unverifiedChecks.push({
@@ -1129,6 +1150,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               };
             }>;
           };
+          parsedOk = true;
           for (const r of parsed.results ?? []) {
             const relPath = (r.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
             if (isPathIgnored(relPath, config.ignore)) continue;
@@ -1160,11 +1182,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             });
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'semgrep',
         findings,
@@ -1225,6 +1247,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -1242,6 +1265,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               }>;
             }>;
           };
+          parsedOk = true;
           for (const result of parsed.results ?? []) {
             const srcPath = path.relative(graph.rootDir, result.source?.path ?? '.').replace(/\\/g, '/') || '.';
             for (const pkg of result.packages ?? []) {
@@ -1271,11 +1295,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'osv-scanner',
         findings,
@@ -1337,6 +1361,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -1364,6 +1389,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               }>;
             }>;
           };
+          parsedOk = true;
           for (const result of parsed.Results ?? []) {
             const target = (result.Target ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
             if (isPathIgnored(target, config.ignore)) continue;
@@ -1417,11 +1443,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             }
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'trivy',
         findings,
@@ -1483,6 +1509,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -1502,6 +1529,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               cwe_ids?: string[];
             }>;
           };
+          parsedOk = true;
 
           for (const sevKey of ['critical', 'high', 'medium', 'low'] as const) {
             for (const item of parsed[sevKey] ?? []) {
@@ -1551,11 +1579,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             });
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'bearer',
         findings,
@@ -1898,6 +1926,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       if (res.stdout.trim()) {
         try {
@@ -1919,6 +1948,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               }
             | Record<string, { servers?: Array<{ name?: string; issues?: McpIssue[] }>; issues?: McpIssue[] }>;
 
+          parsedOk = true;
           const collected: McpIssue[] = [];
           if (Array.isArray((parsed as { issues?: McpIssue[] }).issues)) {
             collected.push(...((parsed as { issues?: McpIssue[] }).issues ?? []));
@@ -1977,11 +2007,11 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             });
           }
         } catch {
-          // ignore
+          // ignore malformed JSON
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'mcp-scan',
         findings,
@@ -2184,12 +2214,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         getTimeout(adapter, config)
       );
       const findings: Finding[] = [];
+      let parsedOk = false;
 
       try {
         if (fs.existsSync(tmpOut)) {
           const parsed = JSON.parse(fs.readFileSync(tmpOut, 'utf8')) as {
             results?: { stats?: { failures?: number; errors?: number } };
           };
+          parsedOk = true;
           const failures = parsed.results?.stats?.failures ?? 0;
           const errors = parsed.results?.stats?.errors ?? 0;
           if (failures > 0 || errors > 0 || res.exitCode === 100) {
@@ -2211,7 +2243,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           }
         }
       } catch {
-        // ignore
+        // ignore malformed JSON
       } finally {
         try {
           if (fs.existsSync(tmpOut)) fs.unlinkSync(tmpOut);
@@ -2220,7 +2252,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
         adapterId: 'promptfoo',
         findings,

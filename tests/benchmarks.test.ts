@@ -352,10 +352,6 @@ describe('Ignored build paths filtering & dual-schema Bearer + pretty overflow s
       licensePolicy: 'local-byo',
       verdict: 'NO-GO',
       exitCode: 1,
-      overallScore: 20,
-      assessedCategoriesCount: 1,
-      notAssessedCategoriesCount: 0,
-      totalCategoriesCount: 1,
       capabilities: {
         isGitRepo: false,
         languages: ['typescript'],
@@ -364,7 +360,7 @@ describe('Ignored build paths filtering & dual-schema Bearer + pretty overflow s
         activeSurfaces: { billing: [], aiLlm: [], mcp: [], authDb: [], publicWeb: [], cliPackage: [] },
         filesScanned: 18,
       },
-      categories: [{ category: 'Security & Secrets', score: 20, status: 'findings', findingsCount: 18, blockingCount: 17 }],
+      categories: [{ category: 'Security & Secrets', score: null, status: 'findings', findingsCount: 18, blockingCount: 17 }],
       adapters: [],
       summary: {
         totalFindings: 18,
