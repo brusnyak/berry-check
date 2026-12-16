@@ -6,9 +6,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isAllowedByLicensePolicy } from './catalog.ts';
+import { ADAPTER_CATALOG, isAllowedByLicensePolicy } from './catalog.ts';
 import { isPathIgnored } from '../context.ts';
-import { execBinary, probeVersion, redactSecretSnippet, resolveBinary } from './runner.ts';
+import {
+  execBinary,
+  probeVersion,
+  redactSecretSnippet,
+  resolveBinary,
+  type ExecBinaryResult,
+  type ResolvedBinary,
+} from './runner.ts';
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -108,11 +115,94 @@ function getAdapter(id: string): AdapterDescriptor {
   return found;
 }
 
+const CATALOG_BY_ID = new Map(ADAPTER_CATALOG.map((entry) => [entry.id, entry]));
+
+function getCatalogMeta(adapter: AdapterDescriptor) {
+  const cat = CATALOG_BY_ID.get(adapter.id);
+  return {
+    npxCommand: adapter.npxCommand ?? cat?.npxCommand,
+    fallbackCommands: adapter.fallbackCommands ?? cat?.fallbackCommands,
+    installCommand: adapter.installCommand ?? cat?.installCommand,
+  };
+}
+
+function resolveAdapterExec(
+  adapter: AdapterDescriptor,
+  graph: CapabilityGraph,
+  config: BerryConfig,
+  options: CliOptions
+): { resolved: ResolvedBinary | null; allowFallback: boolean } {
+  const allowFallback = Boolean(options.allowNpx || config.allowNpx);
+  const meta = getCatalogMeta(adapter);
+  const raw = resolveBinary(adapter.binary, graph.rootDir, {
+    allowFallback,
+    npxCommand: meta.npxCommand,
+    fallbackCommands: meta.fallbackCommands,
+  }) as ResolvedBinary | string | null;
+
+  if (!raw) {
+    return { resolved: null, allowFallback };
+  }
+  if (typeof raw === 'string') {
+    return {
+      resolved: { command: raw, prefixArgs: [], viaFallback: false },
+      allowFallback,
+    };
+  }
+  return { resolved: raw, allowFallback };
+}
+
+function buildMissingReason(
+  adapter: AdapterDescriptor,
+  allowFallback: boolean,
+  baseMsg: string
+): string {
+  const meta = getCatalogMeta(adapter);
+  const install = meta.installCommand;
+  if (!allowFallback && meta.npxCommand) {
+    return `${baseMsg} Auto-fetch disabled (--no-allow-npx); install via: ${install ?? adapter.installHint}`;
+  }
+  if (allowFallback && meta.npxCommand) {
+    const runners = [meta.npxCommand, ...(meta.fallbackCommands ?? [])]
+      .map((c) => c.split(/\s+/)[0])
+      .filter(Boolean);
+    const uniqueRunners = Array.from(new Set(runners)).join('/');
+    return `${baseMsg} No compatible fallback runtime (${uniqueRunners}) found; install via: ${install ?? adapter.installHint}`;
+  }
+  return install ? `${baseMsg} Install via: ${install}` : baseMsg;
+}
+
+function buildFailureSkippedReason(
+  adapter: AdapterDescriptor,
+  resolved: ResolvedBinary,
+  res: ExecBinaryResult,
+  fallbackMsg: string
+): string {
+  if (res.timedOut) {
+    return `${adapter.name} timed out after ${res.durationMs}ms`;
+  }
+  if (res.spawnError) {
+    return `Failed to spawn ${resolved.command}: ${res.spawnError}`;
+  }
+  const stderrLine = res.stderr
+    .trim()
+    .split(/\r?\n/)
+    .find((l) => l.trim().length > 0)
+    ?.slice(0, 140);
+  if (resolved.viaFallback) {
+    const meta = getCatalogMeta(adapter);
+    const detail = stderrLine ? ` (${stderrLine})` : '';
+    return `Auto-fetch via "${resolved.runnerCommand}" failed${detail}; install manually: ${meta.installCommand ?? adapter.installHint}`;
+  }
+  return stderrLine ? `${fallbackMsg} (${stderrLine})` : fallbackMsg;
+}
+
 function makeMissingAdapterResult(
   adapter: AdapterDescriptor,
   importance: 'required' | 'recommended' | 'optional',
   reason: string
 ): AdapterRunResult {
+  const meta = getCatalogMeta(adapter);
   const status: AdapterStatus = {
     id: adapter.id,
     name: adapter.name,
@@ -129,13 +219,17 @@ function makeMissingAdapterResult(
     emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
   };
 
+  const verifyHint = meta.installCommand
+    ? `${adapter.installHint} (${meta.installCommand}), then run: npx berry-check .`
+    : `${adapter.installHint}, then run: npx berry-check .`;
+
   const unverifiedChecks: UnverifiedCheck[] = [
     {
       id: `UNV-ADAPTER-${adapter.id.toUpperCase()}`,
       check: `${adapter.name} (${adapter.category})`,
       category: standardizeCategory(adapter.category),
       reason,
-      howToVerify: `${adapter.installHint}, then run: npx berry-check .`,
+      howToVerify: verifyHint,
       source: `adapter:${adapter.id}`,
     },
   ];
@@ -181,26 +275,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('ai-shipcheck');
-      let resolved = resolveBinary('ai-shipcheck', graph.rootDir);
-      let args = ['.', '--format', 'json'];
-
-      if (!resolved && (options.allowNpx || config.allowNpx)) {
-        const npxBin = resolveBinary('npx', graph.rootDir);
-        if (npxBin) {
-          resolved = npxBin;
-          args = ['--yes', 'ai-shipcheck', '.', '--format', 'json'];
-        }
-      }
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'ai-shipcheck binary not found locally (pass --allow-npx or upgrade to Node >= 22 for bundled execution).'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'ai-shipcheck binary not found locally (pass --allow-npx or upgrade to Node >= 22 for bundled execution).'
+          )
         );
       }
 
-      const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
+      const args = [...resolved.prefixArgs, '.', '--format', 'json'];
+      const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const assessedCategories = new Set<string>();
       const diffScoped = isDiffScoped(graph, options);
@@ -326,13 +416,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: Array.from(assessedCategories),
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
-          skippedReason: ranOk ? undefined : 'Requires Node >= 22 or failed to return JSON output',
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(
+                adapter,
+                resolved,
+                res,
+                'Requires Node >= 22 or failed to return JSON output'
+              ),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -350,22 +447,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 30000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets'],
-    installHint: 'Install gitleaks (`brew install gitleaks`)',
+    installHint: 'Install gitleaks (`brew install gitleaks` or `go install github.com/gitleaks/gitleaks/v8@latest`)',
     isApplicable: () => true,
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('gitleaks');
-      const resolved = resolveBinary('gitleaks', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'gitleaks binary not found on PATH; external secret scanning was skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'gitleaks binary not found on PATH; external secret scanning was skipped.'
+          )
         );
       }
 
       const tmpReport = path.join(os.tmpdir(), `berrycheck-gitleaks-${Date.now()}.json`);
       const args = [
+        ...resolved.prefixArgs,
         'dir',
         graph.rootDir,
         '--no-banner',
@@ -377,7 +479,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         '1',
       ];
 
-      const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
+      const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const diffScoped = isDiffScoped(graph, options);
       let parsedOk = false;
@@ -461,12 +563,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(
+                adapter,
+                resolved,
+                res,
+                'gitleaks did not produce valid JSON output'
+              ),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -484,27 +594,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 25000,
     category: 'Reliability & Tests',
     emitsCategories: ['Reliability & Tests', 'Security & Secrets'],
-    installHint: 'Install ruff (`uv tool install ruff` or `pip install ruff`)',
+    installHint: 'Install ruff (`uv tool install ruff` or `pip install ruff`) or run via `uvx ruff`',
     isApplicable: (graph) => graph.languages.includes('python'),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('ruff');
-      let resolved = resolveBinary('ruff', graph.rootDir);
-      let prefixArgs: string[] = [];
-
-      if (!resolved && (options.allowNpx || config.allowNpx)) {
-        const uvxBin = resolveBinary('uvx', graph.rootDir);
-        if (uvxBin) {
-          resolved = uvxBin;
-          prefixArgs = ['ruff'];
-        }
-      }
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'Python files detected, but ruff binary is missing on PATH or .venv/bin.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'Python files detected, but ruff binary is missing on PATH or .venv/bin.'
+          )
         );
       }
 
@@ -524,7 +629,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             emitsCategories: adapter.emitsCategories,
             assessedCategories: [],
             available: true,
-            resolvedPath: resolved,
+            resolvedPath: resolved.command,
             executionClass: 'static-read',
             importance: 'recommended',
             applicable: true,
@@ -536,7 +641,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       }
 
       const args = [
-        ...prefixArgs,
+        ...resolved.prefixArgs,
         'check',
         '--output-format',
         'json',
@@ -544,7 +649,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         'S,E,F,B,ASYNC',
         ...pyFiles.slice(0, 300),
       ];
-      const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
+      const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       let parsedOk = false;
 
@@ -603,12 +708,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Reliability & Tests', 'Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'ruff did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -626,7 +734,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 35000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets'],
-    installHint: 'Install pip-audit (`uv tool install pip-audit` or `pip install pip-audit`)',
+    installHint: 'Install pip-audit (`uv tool install pip-audit` or `pip install pip-audit`) or run via `uvx pip-audit`',
     isApplicable: (graph) =>
       graph.languages.includes('python') &&
       Boolean(
@@ -637,32 +745,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('pip-audit');
-      let resolved = resolveBinary('pip-audit', graph.rootDir);
-      let prefixArgs: string[] = [];
-
-      if (!resolved && (options.allowNpx || config.allowNpx)) {
-        const uvxBin = resolveBinary('uvx', graph.rootDir);
-        if (uvxBin) {
-          resolved = uvxBin;
-          prefixArgs = ['pip-audit'];
-        }
-      }
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'Python dependencies detected, but pip-audit binary is not installed.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'Python dependencies detected, but pip-audit binary is not installed.'
+          )
         );
       }
 
       const reqFile = graph.allFiles.find((f) => /^requirements.*\.txt$/i.test(f));
-      const args = [...prefixArgs, '-f', 'json'];
+      const args = [...resolved.prefixArgs, '-f', 'json'];
       if (reqFile) {
         args.push('-r', reqFile);
       }
 
-      const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
+      const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const manifestPath = reqFile ?? 'pyproject.toml';
       let parsedOk = false;
@@ -727,12 +830,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(
+                adapter,
+                resolved,
+                res,
+                'pip-audit did not produce valid JSON output'
+              ),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -754,20 +865,24 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isApplicable: (graph) =>
       graph.languages.includes('go') && Boolean(graph.manifests.goMod || graph.allFiles.includes('go.mod')),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('govulncheck');
-      const resolved = resolveBinary('govulncheck', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'Go module detected, but govulncheck binary not found in PATH or ~/go/bin.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'Go module detected, but govulncheck binary not found in PATH or ~/go/bin.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['-format', 'json', './...'],
+        resolved.command,
+        [...resolved.prefixArgs, '-format', 'json', './...'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -841,12 +956,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(
+                adapter,
+                resolved,
+                res,
+                'govulncheck did not produce valid JSON output'
+              ),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -864,23 +987,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 45000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets', 'Auth & Access Control', 'Database & Data Safety'],
-    installHint: 'Install gosec (`go install github.com/securego/gosec/v2/cmd/gosec@latest`)',
+    installHint: 'Install gosec (`brew install gosec` or `go install github.com/securego/gosec/v2/cmd/gosec@latest`)',
     isApplicable: (graph) => graph.languages.includes('go'),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('gosec');
-      const resolved = resolveBinary('gosec', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'Go source files detected, but gosec binary not found in PATH or ~/go/bin.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'Go source files detected, but gosec binary not found in PATH or ~/go/bin.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['-fmt', 'json', '-quiet', './...'],
+        resolved.command,
+        [...resolved.prefixArgs, '-fmt', 'json', '-quiet', './...'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -968,12 +1095,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? (adapter.emitsCategories ?? ['Security & Secrets', 'Database & Data Safety']) : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'gosec did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -991,18 +1121,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 60000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets', 'Auth & Access Control', 'Database & Data Safety'],
-    installHint: 'Install opengrep (`https://github.com/opengrep/opengrep`)',
+    installHint: 'Install opengrep (`curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash`)',
     isApplicable: (graph) =>
       graph.languages.some((l) => ['typescript', 'javascript', 'python', 'go'].includes(l)),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('opengrep');
-      const resolved = resolveBinary('opengrep', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'opengrep binary not found on PATH; OSS multi-language SAST skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'opengrep binary not found on PATH; OSS multi-language SAST skipped.'
+          )
         );
       }
 
@@ -1012,8 +1146,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           : ['.'];
 
       const res = await execBinary(
-        resolved,
-        ['scan', '--json', '--quiet', ...targets],
+        resolved.command,
+        [...resolved.prefixArgs, 'scan', '--json', '--quiet', ...targets],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1076,12 +1210,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? (adapter.emitsCategories ?? ['Security & Secrets']) : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'opengrep did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1099,18 +1236,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 60000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets', 'Auth & Access Control', 'Database & Data Safety'],
-    installHint: 'Install semgrep (local/internal BYO only)',
+    installHint: 'Install semgrep (`uv tool install semgrep` or `pip install semgrep`) or run via `uvx semgrep`',
     isApplicable: (graph) =>
       graph.languages.some((l) => ['typescript', 'javascript', 'python', 'go'].includes(l)),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('semgrep');
-      const resolved = resolveBinary('semgrep', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'semgrep binary not found; AST/taint SAST patterns were skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'semgrep binary not found; AST/taint SAST patterns were skipped.'
+          )
         );
       }
 
@@ -1119,8 +1260,17 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           ? graph.targetFiles
           : ['.'];
 
-      const args = ['scan', '--config', 'auto', '--json', '--quiet', '--metrics=off', ...targets];
-      const res = await execBinary(resolved, args, graph.rootDir, getTimeout(adapter, config));
+      const args = [
+        ...resolved.prefixArgs,
+        'scan',
+        '--config',
+        'auto',
+        '--json',
+        '--quiet',
+        '--metrics=off',
+        ...targets,
+      ];
+      const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
       const findings: Finding[] = [];
       const unverifiedChecks: UnverifiedCheck[] = [];
       let parsedOk = false;
@@ -1200,12 +1350,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? (adapter.emitsCategories ?? ['Security & Secrets']) : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'semgrep did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1223,26 +1376,30 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 35000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets'],
-    installHint: 'Install osv-scanner (`brew install osv-scanner`)',
+    installHint: 'Install osv-scanner (`brew install osv-scanner` or `go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest`)',
     isApplicable: (graph) =>
       graph.allFiles.some((f) =>
         /package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
       ),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('osv-scanner');
-      const resolved = resolveBinary('osv-scanner', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'osv-scanner binary not found; lockfile CVE scan was skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'osv-scanner binary not found; lockfile CVE scan was skipped.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['scan', '--format', 'json', '-r', '.'],
+        resolved.command,
+        [...resolved.prefixArgs, 'scan', '--format', 'json', '-r', '.'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1313,12 +1470,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(
+                adapter,
+                resolved,
+                res,
+                'osv-scanner did not produce valid JSON output'
+              ),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1343,20 +1508,24 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         /package-lock\.json|yarn\.lock|pnpm-lock\.yaml|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Dockerfile/i.test(f)
       ),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('trivy');
-      const resolved = resolveBinary('trivy', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'trivy binary not found; filesystem CVE/IaC scan was skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'trivy binary not found; filesystem CVE/IaC scan was skipped.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['fs', '--format', 'json', '--quiet', '--scanners', 'vuln,misconfig', '.'],
+        resolved.command,
+        [...resolved.prefixArgs, 'fs', '--format', 'json', '--quiet', '--scanners', 'vuln,misconfig', '.'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1465,12 +1634,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               ? ['Security & Secrets', 'Operations & Distribution']
               : ['Security & Secrets']
             : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'trivy did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1488,23 +1660,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 45000,
     category: 'Privacy & Compliance',
     emitsCategories: ['Privacy & Compliance'],
-    installHint: 'Install bearer (`https://docs.bearer.com`; local CLI only)',
+    installHint: 'Install bearer (`brew install bearer/tap/bearer` or `go install github.com/Bearer/bearer@latest`; local CLI only)',
     isApplicable: (graph) => graph.surfaces.authDb.active || graph.surfaces.aiLlm.active,
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('bearer');
-      const resolved = resolveBinary('bearer', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'bearer binary not found; AST dataflow PII leak scan was skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'bearer binary not found; AST dataflow PII leak scan was skipped.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['scan', '.', '--format', 'json', '--quiet', '--exit-code', '0'],
+        resolved.command,
+        [...resolved.prefixArgs, 'scan', '.', '--format', 'json', '--quiet', '--exit-code', '0'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1597,12 +1773,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Privacy & Compliance'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'bearer did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1620,24 +1799,28 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 30000,
     category: 'Reliability & Tests',
     emitsCategories: ['Reliability & Tests'],
-    installHint: 'Install typescript in devDependencies',
+    installHint: 'Install typescript (`npm i -D typescript`) or run via `npx --yes -p typescript tsc`',
     isApplicable: (graph) =>
       graph.languages.includes('typescript') && graph.allFiles.includes('tsconfig.json'),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('tsc');
-      const resolved = resolveBinary('tsc', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'recommended',
-          'tsc binary not found in node_modules/.bin or PATH; typechecking skipped.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'tsc binary not found in node_modules/.bin or PATH; typechecking skipped.'
+          )
         );
       }
 
       const res = await execBinary(
-        resolved,
-        ['--noEmit', '--pretty', 'false'],
+        resolved.command,
+        [...resolved.prefixArgs, '--noEmit', '--pretty', 'false'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1668,7 +1851,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && (res.exitCode === 0 || findings.length > 0);
       return {
         adapterId: 'tsc',
         findings: findings.slice(0, 50),
@@ -1682,12 +1865,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Reliability & Tests'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'tsc failed to execute typecheck'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1708,16 +1894,20 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     installHint: 'Ensure npm is installed alongside package-lock.json',
     isApplicable: (graph) => graph.allFiles.includes('package-lock.json'),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('npm-audit');
-      const resolved = resolveBinary('npm', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
-        return makeMissingAdapterResult(adapter, 'optional', 'npm binary not found.');
+        return makeMissingAdapterResult(
+          adapter,
+          'optional',
+          buildMissingReason(adapter, allowFallback, 'npm binary not found.')
+        );
       }
 
       const res = await execBinary(
-        resolved,
-        ['audit', '--json', '--omit=dev'],
+        resolved.command,
+        [...resolved.prefixArgs, 'audit', '--json', '--omit=dev'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1771,8 +1961,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
@@ -1795,19 +1985,23 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 25000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets'],
-    installHint: 'Install pnpm (`corepack enable pnpm`)',
+    installHint: 'Install pnpm (`corepack enable pnpm` or `npm i -g pnpm`) or run via `npx --yes pnpm`',
     isApplicable: (graph) => graph.allFiles.includes('pnpm-lock.yaml'),
     isRequired: () => false,
-    run: async (graph, config) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('pnpm-audit');
-      const resolved = resolveBinary('pnpm', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
-        return makeMissingAdapterResult(adapter, 'recommended', 'pnpm-lock.yaml found, but pnpm binary is missing.');
+        return makeMissingAdapterResult(
+          adapter,
+          'recommended',
+          buildMissingReason(adapter, allowFallback, 'pnpm-lock.yaml found, but pnpm binary is missing.')
+        );
       }
 
       const res = await execBinary(
-        resolved,
-        ['audit', '--json', '--prod'],
+        resolved.command,
+        [...resolved.prefixArgs, 'audit', '--json', '--prod'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1869,12 +2063,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'Offline or pnpm audit registry unavailable'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -1892,36 +2089,31 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 30000,
     category: 'MCP & Tool Boundaries',
     emitsCategories: ['MCP & Tool Boundaries'],
-    installHint: 'Install mcp-scan (`uv tool install mcp-scan` or run with `--allow-npx`)',
+    installHint: 'Install mcp-scan (`uv tool install mcp-scan` or `pip install mcp-scan`) or run via `uvx mcp-scan`',
     isApplicable: (graph) =>
       graph.surfaces.mcp.active &&
       Boolean(graph.manifests.mcpJson || graph.allFiles.some((f) => /(^|\/)\.?mcp\.json$/i.test(f))),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('mcp-scan');
-      let resolved = resolveBinary('mcp-scan', graph.rootDir);
-      let prefixArgs: string[] = [];
-
-      if (!resolved && (options.allowNpx || config.allowNpx)) {
-        const uvxBin = resolveBinary('uvx', graph.rootDir);
-        if (uvxBin) {
-          resolved = uvxBin;
-          prefixArgs = ['mcp-scan'];
-        }
-      }
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
           'optional',
-          'MCP manifest detected, but mcp-scan binary is not installed.'
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'MCP manifest detected, but mcp-scan binary is not installed.'
+          )
         );
       }
 
       const mcpFile = graph.allFiles.find((f) => /(^|\/)\.?mcp\.json$/i.test(f)) ?? '.mcp.json';
       const res = await execBinary(
-        resolved,
-        [...prefixArgs, 'scan', '--json', mcpFile],
+        resolved.command,
+        [...resolved.prefixArgs, 'scan', '--json', mcpFile],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -2025,12 +2217,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['MCP & Tool Boundaries'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'mcp-scan did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -2048,14 +2243,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 60000,
     category: 'Reliability & Tests',
     emitsCategories: ['Reliability & Tests'],
-    installHint: 'Install pytest in .venv or PATH',
+    installHint: 'Install pytest (`uv tool install pytest` or `pip install pytest`) in .venv or PATH',
     isApplicable: (graph) =>
       graph.languages.includes('python') &&
       graph.allFiles.some((f) => /(^|\/)test_.*\.py$|_test\.py$/i.test(f)),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('pytest');
-      const resolved = resolveBinary('pytest', graph.rootDir);
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
       if (!options.exec) {
         return {
           adapterId: 'pytest',
@@ -2080,7 +2275,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             emitsCategories: adapter.emitsCategories,
             assessedCategories: [],
             available: Boolean(resolved),
-            resolvedPath: resolved ?? undefined,
+            resolvedPath: resolved?.command,
             executionClass: 'code-exec',
             importance: 'recommended',
             applicable: true,
@@ -2090,12 +2285,27 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         };
       }
       if (!resolved) {
-        return makeMissingAdapterResult(adapter, 'recommended', 'pytest binary not found.');
+        return makeMissingAdapterResult(
+          adapter,
+          'recommended',
+          buildMissingReason(adapter, allowFallback, 'pytest binary not found.')
+        );
       }
 
-      const res = await execBinary(resolved, ['-q'], graph.rootDir, getTimeout(adapter, config));
+      const res = await execBinary(
+        resolved.command,
+        [...resolved.prefixArgs, '-q'],
+        graph.rootDir,
+        getTimeout(adapter, config)
+      );
       const findings: Finding[] = [];
-      if (res.exitCode !== 0 && !res.timedOut) {
+      const fallbackFailedToRun =
+        resolved.viaFallback &&
+        res.exitCode !== 0 &&
+        !res.timedOut &&
+        !/failed|passed|error in|no tests ran/i.test(`${res.stdout}\n${res.stderr}`);
+
+      if (res.exitCode !== 0 && !res.timedOut && !res.spawnError && !fallbackFailedToRun) {
         findings.push({
           id: 'PYTEST-FAILED',
           ruleId: 'pytest:failure',
@@ -2113,7 +2323,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         });
       }
 
-      const ranOk = !res.timedOut && !res.spawnError;
+      const ranOk = !res.timedOut && !res.spawnError && !fallbackFailedToRun;
       return {
         adapterId: 'pytest',
         findings,
@@ -2127,12 +2337,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['Reliability & Tests'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'code-exec',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'pytest execution failed'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -2150,15 +2363,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 90000,
     category: 'AI Cost & Agent Safety',
     emitsCategories: ['AI Cost & Agent Safety'],
-    installHint: 'Install promptfoo (`npm i -g promptfoo`)',
+    installHint: 'Install promptfoo (`npm i -g promptfoo`) or run via `npx --yes promptfoo`',
     isApplicable: (graph) =>
       graph.surfaces.aiLlm.active &&
       graph.allFiles.some((f) => /promptfooconfig\.(ya?ml|json|js|ts)$/i.test(f)),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('promptfoo');
-      let resolved = resolveBinary('promptfoo', graph.rootDir);
-      let prefixArgs: string[] = [];
+      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
 
       if (!options.exec) {
         return {
@@ -2184,7 +2396,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             emitsCategories: adapter.emitsCategories,
             assessedCategories: [],
             available: Boolean(resolved),
-            resolvedPath: resolved ?? undefined,
+            resolvedPath: resolved?.command,
             executionClass: 'network-probe',
             importance: 'recommended',
             applicable: true,
@@ -2194,22 +2406,18 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         };
       }
 
-      if (!resolved && (options.allowNpx || config.allowNpx)) {
-        const npxBin = resolveBinary('npx', graph.rootDir);
-        if (npxBin) {
-          resolved = npxBin;
-          prefixArgs = ['--yes', 'promptfoo'];
-        }
-      }
-
       if (!resolved) {
-        return makeMissingAdapterResult(adapter, 'recommended', 'promptfoo binary not found.');
+        return makeMissingAdapterResult(
+          adapter,
+          'recommended',
+          buildMissingReason(adapter, allowFallback, 'promptfoo binary not found.')
+        );
       }
 
       const tmpOut = path.join(os.tmpdir(), `berrycheck-promptfoo-${Date.now()}.json`);
       const res = await execBinary(
-        resolved,
-        [...prefixArgs, 'eval', '--no-progress-bar', '-o', tmpOut],
+        resolved.command,
+        [...resolved.prefixArgs, 'eval', '--no-progress-bar', '-o', tmpOut],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -2266,12 +2474,15 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['AI Cost & Agent Safety'] : [],
-          available: true,
-          resolvedPath: resolved,
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
           executionClass: 'network-probe',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'promptfoo did not produce valid JSON output'),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -2289,14 +2500,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 120000,
     category: 'AI Cost & Agent Safety',
     emitsCategories: ['AI Cost & Agent Safety'],
-    installHint: 'Install garak (`pip install garak`)',
+    installHint: 'Install garak (`pip install garak` or `uv tool install garak`) or run via `uvx garak`',
     isApplicable: (graph) =>
       graph.surfaces.aiLlm.active &&
       graph.allFiles.some((f) => f.endsWith('.hitlog.jsonl')),
     isRequired: () => false,
-    run: async (graph) => {
+    run: async (graph, config, options) => {
       const adapter = getAdapter('garak');
-      const resolved = resolveBinary('garak', graph.rootDir);
+      const { resolved } = resolveAdapterExec(adapter, graph, config, options);
       const hitlogs = graph.allFiles.filter((f) => f.endsWith('.hitlog.jsonl'));
       const findings: Finding[] = [];
 
@@ -2336,7 +2547,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           emitsCategories: adapter.emitsCategories,
           assessedCategories: hitlogs.length > 0 ? ['AI Cost & Agent Safety'] : [],
           available: Boolean(resolved),
-          resolvedPath: resolved ?? undefined,
+          resolvedPath: resolved?.command,
           executionClass: 'network-probe',
           importance: 'optional',
           applicable: hitlogs.length > 0,

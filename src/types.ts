@@ -125,6 +125,9 @@ export interface AdapterCatalogEntry {
   executionClass: ExecutionClass;
   supportsDiff: boolean;
   implemented: boolean;
+  npxCommand?: string;
+  fallbackCommands?: string[];
+  installCommand?: string;
   notes: string;
 }
 
@@ -223,6 +226,9 @@ export interface AdapterDescriptor {
   defaultTimeoutMs: number;
   category: string;
   emitsCategories?: string[];
+  npxCommand?: string;
+  fallbackCommands?: string[];
+  installCommand?: string;
   installHint: string;
   isApplicable: (graph: CapabilityGraph) => boolean;
   isRequired?: (graph: CapabilityGraph) => boolean;

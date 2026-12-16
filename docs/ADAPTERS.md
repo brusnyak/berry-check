@@ -11,6 +11,10 @@ BerryCheck separates **process-isolated CLI orchestration** from source linking.
 
 Inspect this table anytime from the terminal with `npx berry-check adapters` (or `--format json`).
 
+## Universal npx & Fallback Orchestration (`--allow-npx`)
+
+BerryCheck supports zero-config execution across all 18 integrated adapters via `--allow-npx` (enabled by default). When a required tool binary is missing from the local environment, BerryCheck automatically attempts fallback execution via `npx`, `uvx`, `pipx run`, or `go run` depending on the adapter's runtime ecosystem. If no compatible runtime is available, it gracefully skips with clear installation guidance without silently dropping findings.
+
 | Adapter | Repo | Domain | Machine Output | License | `--oss-only` Safe | Status |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | `ai-shipcheck` | `sinceaihq/ai-shipcheck` | JS/TS, React/Next, Prisma, Supabase, Firebase, Stripe (63 rules) | `--format json\|sarif\|markdown` | MIT | Yes | Integrated |

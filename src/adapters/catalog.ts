@@ -24,6 +24,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'npx --yes ai-shipcheck',
+    installCommand: 'npm i -g ai-shipcheck',
     notes: 'Bundled as optionalDependency (Node >= 22) or via --allow-npx; fully permissive MIT.',
   },
   {
@@ -39,7 +41,10 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: true,
     implemented: true,
-    notes: 'Rust-speed Python AST & security scanner (local binary or uvx via --allow-npx).',
+    npxCommand: 'uvx ruff',
+    fallbackCommands: ['pipx run ruff'],
+    installCommand: 'uv tool install ruff || pip install ruff',
+    notes: 'Rust-speed Python AST & security scanner (local binary, uvx, or pipx via --allow-npx).',
   },
   {
     id: 'pip-audit',
@@ -54,7 +59,10 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
-    notes: 'Official PyPA Python dependency vulnerability scanner (local binary or uvx).',
+    npxCommand: 'uvx pip-audit',
+    fallbackCommands: ['pipx run pip-audit'],
+    installCommand: 'uv tool install pip-audit || pip install pip-audit',
+    notes: 'Official PyPA Python dependency vulnerability scanner (local binary, uvx, or pipx).',
   },
   {
     id: 'govulncheck',
@@ -69,6 +77,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run golang.org/x/vuln/cmd/govulncheck@latest',
+    installCommand: 'go install golang.org/x/vuln/cmd/govulncheck@latest',
     notes: 'Official Go team vulnerability scanner with reachability analysis.',
   },
   {
@@ -84,6 +94,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run github.com/securego/gosec/v2/cmd/gosec@latest',
+    installCommand: 'brew install gosec || go install github.com/securego/gosec/v2/cmd/gosec@latest',
     notes: 'Detects SQLi, hardcoded credentials, unsafe exec, and crypto issues in Go.',
   },
   {
@@ -99,6 +111,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: true,
     implemented: true,
+    npxCommand: 'go run github.com/gitleaks/gitleaks/v8@latest',
+    installCommand: 'brew install gitleaks || go install github.com/gitleaks/gitleaks/v8@latest',
     notes: 'Standalone core CLI is MIT; gitleaks-action has separate org terms.',
   },
   {
@@ -114,6 +128,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run github.com/aquasecurity/trivy/cmd/trivy@latest',
+    installCommand: 'brew install trivy',
     notes: 'Permissive Apache-2.0 scanner; prioritized for containers, IaC, and multi-ecosystem CVEs.',
   },
   {
@@ -129,6 +145,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run github.com/google/osv-scanner/v2/cmd/osv-scanner@latest',
+    installCommand: 'brew install osv-scanner || go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest',
     notes: 'Fast Google OSV vulnerability matcher across lockfiles.',
   },
   {
@@ -144,6 +162,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: true,
     implemented: true,
+    installCommand: 'curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash',
     notes: 'Invoked strictly as an external subprocess binary; verify custom rule packs separately.',
   },
   {
@@ -159,6 +178,9 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: true,
     implemented: true,
+    npxCommand: 'uvx semgrep',
+    fallbackCommands: ['pipx run semgrep'],
+    installCommand: 'uv tool install semgrep || pip install semgrep',
     notes: 'Official semgrep-rules (--config auto) restricts commercial SaaS/bundling; local/CI BYO fallback.',
   },
   {
@@ -174,6 +196,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run github.com/Bearer/bearer@latest',
+    installCommand: 'brew install bearer/tap/bearer || go install github.com/Bearer/bearer@latest',
     notes: 'Free for internal/local CLI use; ELv2 prohibits offering as a hosted/managed service.',
   },
   {
@@ -189,6 +213,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'npx --yes -p typescript tsc',
+    installCommand: 'npm i -D typescript',
     notes: 'Standard TypeScript compiler check.',
   },
   {
@@ -204,6 +230,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    installCommand: 'Included with Node.js (npm)',
     notes: 'Built into npm CLI.',
   },
   {
@@ -219,7 +246,9 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
-    notes: 'Built into pnpm CLI.',
+    npxCommand: 'npx --yes pnpm',
+    installCommand: 'corepack enable pnpm || npm i -g pnpm',
+    notes: 'Built into pnpm CLI or auto-fetched via npx pnpm.',
   },
   {
     id: 'mcp-scan',
@@ -234,7 +263,10 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
-    notes: 'Runs against project .mcp.json / mcp.json (local binary or uvx via --allow-npx).',
+    npxCommand: 'uvx mcp-scan',
+    fallbackCommands: ['pipx run mcp-scan'],
+    installCommand: 'uv tool install mcp-scan || pip install mcp-scan',
+    notes: 'Runs against project .mcp.json / mcp.json (local binary, uvx, or pipx via --allow-npx).',
   },
   {
     id: 'pytest',
@@ -249,6 +281,9 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'code-exec',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'uvx pytest',
+    fallbackCommands: ['pipx run pytest'],
+    installCommand: 'uv tool install pytest || pip install pytest',
     notes: 'Requires --exec because running tests executes repository code.',
   },
   {
@@ -264,6 +299,8 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'network-probe',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'npx --yes promptfoo',
+    installCommand: 'npm i -g promptfoo',
     notes: 'Requires --exec to prevent unexpected LLM API spend.',
   },
   {
@@ -279,6 +316,9 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'network-probe',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'uvx garak',
+    fallbackCommands: ['pipx run garak'],
+    installCommand: 'uv tool install garak || pip install garak',
     notes: 'Parses existing .hitlog.jsonl or probes when --exec is passed.',
   },
   {
@@ -365,6 +405,11 @@ export function formatAdapterCatalogPretty(policy: LicensePolicy): string {
       `  [${impl}] [${pol}] ${entry.id.padEnd(14)} ${entry.license.padEnd(32)} ${entry.domain}`
     );
     lines.push(`                        Repo: ${entry.repo} · Flags: ${entry.outputFlags}`);
+    if (entry.npxCommand || entry.installCommand) {
+      lines.push(
+        `                        Fetch: ${entry.npxCommand ?? 'n/a'} · Install: ${entry.installCommand ?? 'n/a'}`
+      );
+    }
     lines.push(`                        Note: ${entry.notes}`);
   }
   return lines.join('\n');

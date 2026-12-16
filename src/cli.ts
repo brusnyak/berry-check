@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import {
   ADAPTER_CATALOG,
@@ -42,9 +43,9 @@ Options:
   --fail-on <severity>     Blocking threshold: critical | high | medium | low (default: high)
   --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
   --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
-  --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo)
-  --allow-npx              Auto-run missing JS/Python/MCP adapters via npx / uvx (default: on)
-  --no-allow-npx           Disable auto-run of missing adapters via npx / uvx
+  --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo, garak)
+  --allow-npx              Auto-run missing adapters via npx / uvx / pipx / go run (default: on)
+  --no-allow-npx           Disable auto-run of missing adapters via fallback runners
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -286,4 +287,15 @@ async function main(): Promise<void> {
   }
 }
 
-main();
+const isCliEntry = (() => {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+})();
+
+if (isCliEntry) {
+  main();
+}

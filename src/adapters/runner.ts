@@ -37,7 +37,20 @@ function getOwnBinDirs(): string[] {
   return dirs;
 }
 
-export function resolveBinary(binary: string, rootDir: string): string | null {
+export interface ResolvedBinary {
+  command: string;
+  prefixArgs: string[];
+  viaFallback: boolean;
+  runnerCommand?: string;
+}
+
+export interface ResolveFallbackOptions {
+  allowFallback?: boolean;
+  npxCommand?: string;
+  fallbackCommands?: string[];
+}
+
+function findLocalBinary(binary: string, rootDir: string): string | null {
   const home = os.homedir();
   const candidates: string[] = [
     path.join(rootDir, 'node_modules', '.bin', binary),
@@ -58,7 +71,9 @@ export function resolveBinary(binary: string, rootDir: string): string | null {
   candidates.push(
     path.join(home, 'go', 'bin', binary),
     path.join(home, '.local', 'bin', binary),
-    path.join(home, '.cargo', 'bin', binary)
+    path.join(home, '.cargo', 'bin', binary),
+    path.join('/usr/local/go/bin', binary),
+    path.join('/opt/homebrew/bin', binary)
   );
 
   for (const candidate of candidates) {
@@ -70,6 +85,56 @@ export function resolveBinary(binary: string, rootDir: string): string | null {
       // continue searching
     }
   }
+  return null;
+}
+
+export function resolveBinary(binary: string, rootDir: string): string | null;
+export function resolveBinary(
+  binary: string,
+  rootDir: string,
+  options: ResolveFallbackOptions
+): ResolvedBinary | null;
+export function resolveBinary(
+  binary: string,
+  rootDir: string,
+  options?: ResolveFallbackOptions
+): string | null | ResolvedBinary {
+  const local = findLocalBinary(binary, rootDir);
+  if (!options) {
+    return local;
+  }
+
+  if (local) {
+    return {
+      command: local,
+      prefixArgs: [],
+      viaFallback: false,
+    };
+  }
+
+  if (!options.allowFallback) {
+    return null;
+  }
+
+  const fallbackSpecs = [options.npxCommand, ...(options.fallbackCommands ?? [])].filter(
+    (cmd): cmd is string => Boolean(cmd && cmd.trim())
+  );
+
+  for (const cmdStr of fallbackSpecs) {
+    const parts = cmdStr.trim().split(/\s+/);
+    const [runnerBin, ...prefixArgs] = parts;
+    if (!runnerBin) continue;
+    const runnerPath = findLocalBinary(runnerBin, rootDir);
+    if (runnerPath) {
+      return {
+        command: runnerPath,
+        prefixArgs,
+        viaFallback: true,
+        runnerCommand: cmdStr.trim(),
+      };
+    }
+  }
+
   return null;
 }
 
