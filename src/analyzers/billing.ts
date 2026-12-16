@@ -1,0 +1,176 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import path from 'node:path';
+import { safeReadText } from '../context.ts';
+import type { CapabilityGraph, Finding } from '../types.ts';
+
+function findLineNumber(content: string, regex: RegExp): number {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (regex.test(lines[i])) return i + 1;
+  }
+  return 1;
+}
+
+export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
+  if (!graph.surfaces.billing.active) return [];
+  const findings: Finding[] = [];
+
+  const codeFiles = graph.targetFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|go)$/i.test(f));
+  const allCodeFiles = graph.allFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|go|sql)$/i.test(f));
+
+  const webhookFiles: Array<{ file: string; content: string }> = [];
+  let hasIdempotencyPattern = false;
+  let hasCheckoutCompleted = false;
+  let hasSubscriptionLifecycle = false;
+
+  for (const rel of allCodeFiles) {
+    const content = safeReadText(path.join(graph.rootDir, rel));
+    if (!content) continue;
+
+    if (/webhook/i.test(rel) || /stripe.*webhook|constructEvent|Stripe-Signature|paddle.*webhook|polar.*webhook/i.test(content)) {
+      webhookFiles.push({ file: rel, content });
+    }
+    if (/processed_stripe_events|stripe_events|event\.id|idempotency|ON CONFLICT\s*\(\s*event_id/i.test(content)) {
+      hasIdempotencyPattern = true;
+    }
+    if (/checkout\.session\.completed/i.test(content)) {
+      hasCheckoutCompleted = true;
+    }
+    if (/customer\.subscription\.(updated|deleted)|invoice\.payment_failed|past_due/i.test(content)) {
+      hasSubscriptionLifecycle = true;
+    }
+  }
+
+  for (const { file, content } of webhookFiles) {
+    const isTarget = codeFiles.includes(file) || graph.targetFiles.length === graph.allFiles.length;
+    if (!isTarget) continue;
+
+    // 1. Missing signature verification
+    const hasSigVerify = /constructEvent|constructEventAsync|webhooks\.verify|verifyWebhook|timingSafeEqual|Stripe-Signature/i.test(content);
+    if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
+      const line = findLineNumber(content, /post\(|POST|webhook/i);
+      findings.push({
+        id: `BILL-001-${file}:${line}`,
+        ruleId: 'berry:billing-unsigned-webhook',
+        title: 'Billing webhook handler lacks cryptographic signature verification',
+        description: `Webhook handler in ${file} processes billing events without verifying the provider signature (e.g. stripe.webhooks.constructEvent).`,
+        category: 'Billing & Revenue Integrity',
+        severity: 'critical',
+        confidence: 0.92,
+        path: file,
+        line,
+        findingClass: 'billing-unsigned-webhook',
+        dedupKey: '',
+        detectedBy: ['berry-check'],
+        remediation: 'Verify the raw request body against the provider signature header (Stripe-Signature) before parsing or trusting event data.',
+        surface: 'billing',
+      });
+    }
+
+    // 2. Express/Fastify JSON body parser ordering hazard
+    if (/express\.json\s*\(|bodyParser\.json\s*\(/i.test(content) && /constructEvent/i.test(content)) {
+      const jsonLine = findLineNumber(content, /express\.json\s*\(|bodyParser\.json\s*\(/i);
+      const webhookLine = findLineNumber(content, /constructEvent/i);
+      const usesRawOrVerify = /express\.raw|verify\s*:|rawBody/i.test(content);
+      if (jsonLine < webhookLine && !usesRawOrVerify) {
+        findings.push({
+          id: `BILL-002-${file}:${jsonLine}`,
+          ruleId: 'berry:billing-rawbody-order',
+          title: 'JSON body parser mounted before Stripe raw-body webhook verification',
+          description: `express.json() runs at line ${jsonLine} before constructEvent() at line ${webhookLine} without preserving rawBody, invalidating Stripe signatures at runtime.`,
+          category: 'Billing & Revenue Integrity',
+          severity: 'high',
+          confidence: 0.88,
+          path: file,
+          line: jsonLine,
+          findingClass: 'billing-rawbody-order',
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: 'Mount express.raw({ type: "application/json" }) on the webhook route before global express.json(), or capture rawBody in express.json({ verify }).',
+          surface: 'billing',
+        });
+      }
+    }
+  }
+
+  // 3. Missing idempotency inbox across webhook handlers
+  if (webhookFiles.length > 0 && !hasIdempotencyPattern) {
+    const first = webhookFiles[0];
+    findings.push({
+      id: `BILL-003-${first.file}:1`,
+      ruleId: 'berry:billing-missing-idempotency',
+      title: 'Billing webhook handler lacks event-ID idempotency deduplication',
+      description: 'Payment providers guarantee at-least-once webhook delivery. No event.id inbox table or idempotency guard was detected.',
+      category: 'Billing & Revenue Integrity',
+      severity: 'high',
+      confidence: 0.82,
+      path: first.file,
+      line: 1,
+      findingClass: 'billing-missing-idempotency',
+      dedupKey: '',
+      detectedBy: ['berry-check'],
+      remediation: 'Record processed event.id values in a unique DB constraint (INSERT ... ON CONFLICT DO NOTHING) before applying credits or entitlement changes.',
+      surface: 'billing',
+    });
+  }
+
+  // 4. Incomplete subscription lifecycle
+  if (hasCheckoutCompleted && !hasSubscriptionLifecycle) {
+    const first = webhookFiles[0] ?? { file: graph.targetFiles[0] ?? '.' };
+    findings.push({
+      id: `BILL-004-${first.file}:1`,
+      ruleId: 'berry:billing-incomplete-lifecycle',
+      title: 'Checkout handler detected without subscription cancellation/renewal lifecycle events',
+      description: 'Handled checkout.session.completed without customer.subscription.updated, customer.subscription.deleted, or invoice.payment_failed. Churned or past_due users may keep permanent free access.',
+      category: 'Billing & Revenue Integrity',
+      severity: 'high',
+      confidence: 0.84,
+      path: first.file,
+      line: 1,
+      findingClass: 'billing-incomplete-lifecycle',
+      dedupKey: '',
+      detectedBy: ['berry-check'],
+      remediation: 'Handle customer.subscription.updated, customer.subscription.deleted, and invoice.payment_failed to revoke entitlements on cancellation or unpaid invoices.',
+      surface: 'billing',
+    });
+  }
+
+  // 5. Client-trusting pricing or credit grants
+  for (const rel of codeFiles) {
+    const content = safeReadText(path.join(graph.rootDir, rel));
+    if (!content) continue;
+    const lines = content.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const lineTxt = lines[i];
+      if (
+        /(?:unit_amount|amount|price|credits|plan|tier)\s*:\s*(?:req\.body|body|payload|input)\.(?:unit_amount|amount|price|credits|plan|tier)/i.test(
+          lineTxt
+        )
+      ) {
+        findings.push({
+          id: `BILL-005-${rel}:${i + 1}`,
+          ruleId: 'berry:billing-client-trusted-price',
+          title: 'Client-supplied price, amount, or credit value used directly on server',
+          description: `Server code at ${rel}:${i + 1} trusts price/amount/credits directly from client request payload.`,
+          category: 'Billing & Revenue Integrity',
+          severity: 'critical',
+          confidence: 0.9,
+          path: rel,
+          line: i + 1,
+          snippet: lineTxt.trim().slice(0, 160),
+          findingClass: 'billing-client-trusted-price',
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: 'Look up canonical prices, plans, and credit amounts from a server-side allowlist or Stripe Price ID mapping—never trust client payloads.',
+          surface: 'billing',
+        });
+      }
+    }
+  }
+
+  return findings;
+}

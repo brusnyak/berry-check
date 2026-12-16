@@ -1,0 +1,122 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+
+export interface ExecBinaryResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  durationMs: number;
+  spawnError?: string;
+}
+
+export function resolveBinary(binary: string, rootDir: string): string | null {
+  const candidates: string[] = [
+    path.join(rootDir, 'node_modules', '.bin', binary),
+    path.join(rootDir, '.venv', 'bin', binary),
+    path.join(rootDir, 'venv', 'bin', binary),
+  ];
+
+  const envPath = process.env.PATH ?? '';
+  for (const dir of envPath.split(path.delimiter)) {
+    if (dir) candidates.push(path.join(dir, binary));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      const stat = fs.statSync(candidate);
+      if (stat.isFile()) return candidate;
+    } catch {
+      // continue searching
+    }
+  }
+  return null;
+}
+
+export function execBinary(
+  resolvedPath: string,
+  args: string[],
+  cwd: string,
+  timeoutMs: number
+): Promise<ExecBinaryResult> {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    let timedOut = false;
+    const child = execFile(
+      resolvedPath,
+      args,
+      {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...process.env,
+          CI: 'true',
+          NO_COLOR: '1',
+        },
+      },
+      (error, stdout, stderr) => {
+        const durationMs = Date.now() - start;
+        if (error) {
+          const errAny = error as NodeJS.ErrnoException & {
+            killed?: boolean;
+            signal?: NodeJS.Signals | null;
+            code?: number | string;
+          };
+          if (errAny.killed || errAny.signal === 'SIGTERM') {
+            timedOut = true;
+          }
+          const numericCode = typeof errAny.code === 'number' ? errAny.code : null;
+          resolve({
+            exitCode: numericCode,
+            stdout: stdout ?? '',
+            stderr: stderr ?? '',
+            timedOut,
+            durationMs,
+            spawnError: numericCode === null && !timedOut ? error.message : undefined,
+          });
+          return;
+        }
+        resolve({
+          exitCode: 0,
+          stdout: stdout ?? '',
+          stderr: stderr ?? '',
+          timedOut: false,
+          durationMs,
+        });
+      }
+    );
+
+    child.on('error', (err) => {
+      resolve({
+        exitCode: null,
+        stdout: '',
+        stderr: '',
+        timedOut: false,
+        durationMs: Date.now() - start,
+        spawnError: err.message,
+      });
+    });
+  });
+}
+
+export async function probeVersion(resolvedPath: string, cwd: string): Promise<string | undefined> {
+  const res = await execBinary(resolvedPath, ['--version'], cwd, 2500);
+  const raw = (res.stdout || res.stderr).trim();
+  if (!raw) return undefined;
+  const firstLine = raw.split(/\r?\n/)[0]?.trim();
+  return firstLine ? firstLine.slice(0, 80) : undefined;
+}
+
+export function redactSecretSnippet(raw: string): string {
+  if (!raw) return '';
+  if (raw.length <= 8) return '***REDACTED***';
+  return raw.slice(0, 4) + '***REDACTED***' + raw.slice(-2);
+}

@@ -1,0 +1,15 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.berrycheck/
+index.html
+vite.config.ts
+server.ts
+src/App.tsx
+src/main.tsx
+src/index.css

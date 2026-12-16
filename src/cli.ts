@@ -1,0 +1,236 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import fs from 'node:fs';
+import path from 'node:path';
+import dotenv from 'dotenv';
+import {
+  BERRYCHECK_VERSION,
+  formatDoctorPretty,
+  formatJsonReport,
+  formatMarkdownReport,
+  formatPrettyReport,
+  formatSarifReport,
+  initConfigFile,
+  runDoctor,
+  runScan,
+} from './index.ts';
+import type { CliOptions, OutputFormat, Severity } from './types.ts';
+
+dotenv.config({ quiet: true });
+
+const HELP_TEXT = `
+berry-check v${BERRYCHECK_VERSION} — Multi-language technical, AI/MCP & business readiness ship gate
+
+Usage:
+  npx berry-check [path] [options]
+  npx berry-check doctor [path] [--format json|pretty]
+  npx berry-check init [path]
+
+Options:
+  --diff                   Scope analysis to changed git files (default)
+  --full                   Scan entire repository
+  --fail-on <severity>     Blocking threshold: critical | high | medium | low (default: high)
+  --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
+  --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
+  --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo)
+  --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
+  --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
+  --quiet                  Suppress output; rely on exit code
+  -v, --version            Print version
+  -h, --help               Show this help
+
+Exit Codes:
+  0  GO or CONDITIONAL GO (unless --strict is passed)
+  1  NO-GO (blocking findings >= --fail-on, or CONDITIONAL GO with --strict)
+  2  Configuration, argument, or runtime error
+`.trim();
+
+function parseArgs(argv: string[]): CliOptions {
+  const args = [...argv];
+  let command: CliOptions['command'] = 'scan';
+  let targetDir = '.';
+  let scope: 'diff' | 'full' = 'diff';
+  let failOn: Exclude<Severity, 'warning'> = 'high';
+  let format: OutputFormat = 'pretty';
+  let strict = false;
+  let exec = false;
+  let auditPack = false;
+  let auditPackDir = '.berrycheck';
+  let aiReview = false;
+  let quiet = false;
+
+  if (args[0] === '--help' || args[0] === '-h') {
+    return {
+      command: 'help',
+      targetDir,
+      scope,
+      failOn,
+      format,
+      strict,
+      exec,
+      auditPack,
+      auditPackDir,
+      aiReview,
+      quiet,
+    };
+  }
+  if (args[0] === '--version' || args[0] === '-v') {
+    return {
+      command: 'version',
+      targetDir,
+      scope,
+      failOn,
+      format,
+      strict,
+      exec,
+      auditPack,
+      auditPackDir,
+      aiReview,
+      quiet,
+    };
+  }
+
+  let idx = 0;
+  if (args[0] === 'doctor' || args[0] === 'init' || args[0] === 'scan') {
+    command = args[0];
+    idx = 1;
+  }
+
+  if (args[idx] && !args[idx].startsWith('-')) {
+    targetDir = args[idx];
+    idx++;
+  }
+
+  for (; idx < args.length; idx++) {
+    const arg = args[idx];
+    if (arg === '-h' || arg === '--help') {
+      command = 'help';
+      break;
+    }
+    if (arg === '-v' || arg === '--version') {
+      command = 'version';
+      break;
+    }
+    if (arg === '--diff') {
+      scope = 'diff';
+    } else if (arg === '--full') {
+      scope = 'full';
+    } else if (arg === '--strict') {
+      strict = true;
+    } else if (arg === '--exec') {
+      exec = true;
+    } else if (arg === '--ai-review') {
+      aiReview = true;
+    } else if (arg === '--quiet') {
+      quiet = true;
+    } else if (arg === '--audit-pack') {
+      auditPack = true;
+      const next = args[idx + 1];
+      if (next && !next.startsWith('-')) {
+        auditPackDir = next;
+        idx++;
+      }
+    } else if (arg === '--fail-on') {
+      const val = args[++idx];
+      if (!val || !['critical', 'high', 'medium', 'low'].includes(val)) {
+        throw new Error(`Invalid --fail-on value "${val ?? ''}". Expected critical|high|medium|low.`);
+      }
+      failOn = val as Exclude<Severity, 'warning'>;
+    } else if (arg === '--format') {
+      const val = args[++idx];
+      if (!val || !['pretty', 'json', 'markdown', 'sarif'].includes(val)) {
+        throw new Error(`Invalid --format value "${val ?? ''}". Expected pretty|json|markdown|sarif.`);
+      }
+      format = val as OutputFormat;
+    } else {
+      throw new Error(`Unknown option: ${arg}`);
+    }
+  }
+
+  return {
+    command,
+    targetDir,
+    scope,
+    failOn,
+    format,
+    strict,
+    exec,
+    auditPack,
+    auditPackDir,
+    aiReview,
+    quiet,
+  };
+}
+
+async function main(): Promise<void> {
+  let options: CliOptions;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    console.error('Run `berry-check --help` for usage.');
+    process.exit(2);
+  }
+
+  if (options.command === 'help') {
+    console.log(HELP_TEXT);
+    process.exit(0);
+  }
+
+  if (options.command === 'version') {
+    console.log(BERRYCHECK_VERSION);
+    process.exit(0);
+  }
+
+  const resolvedTarget = path.resolve(options.targetDir);
+  if (!fs.existsSync(resolvedTarget) || !fs.statSync(resolvedTarget).isDirectory()) {
+    console.error(`Error: Target path is not a directory: ${resolvedTarget}`);
+    process.exit(2);
+  }
+
+  try {
+    if (options.command === 'init') {
+      const res = initConfigFile(resolvedTarget);
+      if (!options.quiet) {
+        console.log(
+          res.created
+            ? `Created ${res.path}`
+            : `Config already exists at ${res.path}`
+        );
+      }
+      process.exit(0);
+    }
+
+    if (options.command === 'doctor') {
+      const doc = await runDoctor(resolvedTarget);
+      if (!options.quiet) {
+        console.log(
+          options.format === 'json' ? JSON.stringify(doc, null, 2) : formatDoctorPretty(doc)
+        );
+      }
+      process.exit(doc.exitCode);
+    }
+
+    const report = await runScan(options);
+    if (!options.quiet) {
+      if (options.format === 'json') {
+        console.log(formatJsonReport(report));
+      } else if (options.format === 'markdown') {
+        console.log(formatMarkdownReport(report));
+      } else if (options.format === 'sarif') {
+        console.log(formatSarifReport(report));
+      } else {
+        console.log(formatPrettyReport(report));
+      }
+    }
+    process.exit(report.exitCode);
+  } catch (err) {
+    console.error(`BerryCheck error: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(2);
+  }
+}
+
+main();

@@ -1,0 +1,6 @@
+{
+  "name": "BerryCheck",
+  "description": "Multi-language code governance & business readiness ship gate orchestrator",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
