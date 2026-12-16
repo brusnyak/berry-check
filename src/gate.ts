@@ -28,11 +28,7 @@ function isCategoryApplicable(category: string, graph: CapabilityGraph, adapters
     case 'Security & Secrets':
       return true;
     case 'Auth & Access Control':
-      return (
-        graph.surfaces.authDb.active ||
-        graph.surfaces.publicWeb.active ||
-        adapters.some((a) => a.id === 'ai-shipcheck' && a.ran)
-      );
+      return graph.surfaces.authDb.active || graph.surfaces.publicWeb.active;
     case 'Database & Data Safety':
       return graph.surfaces.authDb.active;
     case 'Billing & Revenue Integrity':

@@ -57,13 +57,45 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     ...nativeRes.unverifiedChecks,
   ]);
 
+  // Apply adapter and category selection filters when explicitly requested.
+  let filteredFindings = findings;
+  let filteredUnverified = unverifiedChecks;
+  let filteredStatuses = externalRes.statuses;
+
+  if (options.adapters?.length || options.categories?.length) {
+    const adapterSet = new Set(options.adapters ?? []);
+    const categorySet = new Set(options.categories ?? []);
+
+    filteredFindings = findings.filter((f) => {
+      const byAdapter =
+        adapterSet.size === 0 || f.detectedBy.some((d) => adapterSet.has(d));
+      const byCat = categorySet.size === 0 || categorySet.has(f.category);
+      return byAdapter && byCat;
+    });
+
+    filteredUnverified = unverifiedChecks.filter((u) => {
+      const byAdapter =
+        adapterSet.size === 0 ||
+        (u.source.startsWith('adapter:') &&
+          adapterSet.has(u.source.replace('adapter:', '')));
+      const byCat = categorySet.size === 0 || categorySet.has(u.category);
+      return byAdapter && byCat;
+    });
+
+    filteredStatuses = externalRes.statuses.filter((s) => {
+      if (adapterSet.size > 0 && !adapterSet.has(s.id)) return false;
+      if (categorySet.size > 0 && s.category !== undefined && !categorySet.has(s.category)) return false;
+      return true;
+    });
+  }
+
   const gate = evaluateGate(
-    findings,
-    unverifiedChecks,
+    filteredFindings,
+    filteredUnverified,
     failOn,
     strict,
     graph,
-    externalRes.statuses
+    filteredStatuses
   );
 
   const activeSurfaces = {} as Record<SurfaceName, string[]>;
@@ -78,7 +110,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     const outDir = path.isAbsolute(options.auditPackDir)
       ? options.auditPackDir
       : path.join(rootDir, options.auditPackDir);
-    const generated = generateAuditPack(graph, findings, unverifiedChecks, outDir);
+    const generated = generateAuditPack(graph, filteredFindings, filteredUnverified, outDir);
     auditPackPath = generated.mdPath;
     if (options.aiReview) {
       aiReview = await runAiReview(generated.pack);
@@ -108,17 +140,17 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       filesScanned: graph.targetFiles.length,
     },
     categories: gate.categories,
-    adapters: externalRes.statuses,
+    adapters: filteredStatuses,
     summary: {
-      totalFindings: findings.length,
+      totalFindings: filteredFindings.length,
       bySeverity: gate.bySeverity,
       blockingCount: gate.blockingCount,
       warningCount: gate.warningCount,
-      unverifiedCount: unverifiedChecks.length,
+      unverifiedCount: filteredUnverified.length,
       deduplicatedCount,
     },
-    findings,
-    unverifiedChecks,
+    findings: filteredFindings,
+    unverifiedChecks: filteredUnverified,
     auditPackPath,
     aiReview,
   };

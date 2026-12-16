@@ -48,6 +48,8 @@ Options:
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
   --quiet                  Suppress output; rely on exit code
+  --adapter <id>           Run only the named adapter (repeatable, e.g. --adapter npm-audit --adapter gitleaks)
+  --category <name>        Run only the named category (repeatable, e.g. --category "Security & Secrets")
   -v, --version            Print version
   -h, --help               Show this help
 
@@ -73,6 +75,8 @@ function parseArgs(argv: string[]): CliOptions {
   let auditPackDir = '.berrycheck';
   let aiReview = false;
   let quiet = false;
+  let adapters: string[] = [];
+  let categories: string[] = [];
 
   const baseOpts = () => ({
     command,
@@ -89,6 +93,8 @@ function parseArgs(argv: string[]): CliOptions {
     auditPackDir,
     aiReview,
     quiet,
+    adapters,
+    categories,
   });
 
   if (args[0] === '--help' || args[0] === '-h') {
@@ -157,6 +163,18 @@ function parseArgs(argv: string[]): CliOptions {
         auditPackDir = next;
         idx++;
       }
+    } else if (arg === '--adapter') {
+      const val = args[++idx];
+      if (!val || val.startsWith('-')) {
+        throw new Error('Missing value for --adapter. Usage: --adapter <id>');
+      }
+      adapters.push(val);
+    } else if (arg === '--category') {
+      const val = args[++idx];
+      if (!val || val.startsWith('-')) {
+        throw new Error('Missing value for --category. Usage: --category <name>');
+      }
+      categories.push(val);
     } else if (arg === '--fail-on') {
       const val = args[++idx];
       if (!val || !['critical', 'high', 'medium', 'low'].includes(val)) {

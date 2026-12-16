@@ -18,6 +18,7 @@ import type {
   Finding,
   LicensePolicy,
   Severity,
+  SurfaceName,
   UnverifiedCheck,
 } from '../types.ts';
 
@@ -116,6 +117,7 @@ function makeMissingAdapterResult(
     applicable: true,
     ran: false,
     skippedReason: reason,
+    category: adapter.category,
   };
 
   const unverifiedChecks: UnverifiedCheck[] = [
@@ -261,6 +263,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'ai-shipcheck',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -385,6 +388,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'gitleaks',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -434,6 +438,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             binary: 'ruff',
             license: adapter.license,
             licenseTier: adapter.licenseTier,
+        category: adapter.category,
             available: true,
             resolvedPath: resolved,
             executionClass: 'static-read',
@@ -503,6 +508,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'ruff',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -604,6 +610,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'opengrep',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -721,6 +728,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'semgrep',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -828,6 +836,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'osv-scanner',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -933,6 +942,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'trivy',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -1024,6 +1034,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'bearer',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -1105,6 +1116,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'tsc',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -1183,6 +1195,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'npm',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'static-read',
@@ -1233,6 +1246,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             binary: 'pytest',
             license: adapter.license,
             licenseTier: adapter.licenseTier,
+        category: adapter.category,
             available: Boolean(resolved),
             resolvedPath: resolved ?? undefined,
             executionClass: 'code-exec',
@@ -1277,6 +1291,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'pytest',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'code-exec',
@@ -1327,6 +1342,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             binary: 'promptfoo',
             license: adapter.license,
             licenseTier: adapter.licenseTier,
+        category: adapter.category,
             available: Boolean(resolved),
             resolvedPath: resolved ?? undefined,
             executionClass: 'network-probe',
@@ -1395,6 +1411,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'promptfoo',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: true,
           resolvedPath: resolved,
           executionClass: 'network-probe',
@@ -1472,6 +1489,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           binary: 'garak',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
+        category: adapter.category,
           available: Boolean(resolved),
           resolvedPath: resolved ?? undefined,
           executionClass: 'network-probe',
@@ -1486,6 +1504,32 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
   },
 ];
 
+function adapterRequiresSurface(adapter: AdapterDescriptor): SurfaceName | null {
+  const cat = adapter.category;
+  switch (cat) {
+    case 'AI Cost & Agent Safety':
+      return 'aiLlm';
+    case 'MCP & Tool Boundaries':
+      return 'mcp';
+    case 'Billing & Revenue Integrity':
+      return 'billing';
+    case 'Database & Data Safety':
+      return 'authDb';
+    case 'Auth & Access Control':
+      return null; // authDb or publicWeb — handled by gate, not adapter skip
+    case 'Privacy & Compliance':
+      return null; // multiple surfaces — handled by gate
+    case 'Operations & Distribution':
+      return null; // multiple surfaces — handled by gate
+    case 'Security & Secrets':
+      return null; // always applicable
+    case 'Reliability & Tests':
+      return null; // always applicable
+    default:
+      return null;
+  }
+}
+
 export async function runExternalAdapters(
   graph: CapabilityGraph,
   config: BerryConfig,
@@ -1499,9 +1543,16 @@ export async function runExternalAdapters(
     ? 'oss-only'
     : config.licensePolicy ?? 'local-byo';
 
+  const selectedCategories = new Set(options.categories ?? []);
+  const selectedAdapters = new Set(options.adapters ?? []);
+
   const applicable = ADAPTER_REGISTRY.filter((adapter) => {
     if (config.adapters?.[adapter.id] === false) return false;
     if (!adapter.isApplicable(graph)) return false;
+    const requiredSurface = adapterRequiresSurface(adapter);
+    if (requiredSurface && !graph.surfaces[requiredSurface as SurfaceName].active) return false;
+    if (selectedCategories.size > 0 && !selectedCategories.has(adapter.category)) return false;
+    if (selectedAdapters.size > 0 && !selectedAdapters.has(adapter.id)) return false;
     return isAllowedByLicensePolicy(adapter.licenseTier, licensePolicy);
   });
 
@@ -1553,6 +1604,7 @@ export async function runExternalAdapters(
         binary: adapter.binary,
         license: adapter.license,
         licenseTier: adapter.licenseTier,
+        category: adapter.category,
         available: Boolean(resolveBinary(adapter.binary, graph.rootDir)),
         executionClass: adapter.executionClass,
         importance: 'optional',
@@ -1579,6 +1631,7 @@ export async function inspectAllAdapters(graph: CapabilityGraph): Promise<Adapte
         binary: adapter.binary,
         license: adapter.license,
         licenseTier: adapter.licenseTier,
+        category: adapter.category,
         available: Boolean(resolved),
         resolvedPath: resolved ?? undefined,
         version,

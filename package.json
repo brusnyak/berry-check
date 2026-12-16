@@ -1,7 +1,7 @@
 {
   "name": "berry-check",
   "private": false,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI",
   "license": "Apache-2.0",
   "type": "module",
@@ -36,7 +36,8 @@
     "prepare": "npm run build",
     "start": "node dist/cli.js",
     "clean": "rm -rf dist .berrycheck",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -46,6 +47,8 @@
     "@types/node": "^22.14.0",
     "esbuild": "^0.25.0",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
   }
 }

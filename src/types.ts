@@ -106,6 +106,8 @@ export interface CliOptions {
   auditPackDir: string;
   aiReview: boolean;
   quiet: boolean;
+  adapters?: string[];
+  categories?: string[];
 }
 
 export interface AdapterCatalogEntry {
@@ -140,6 +142,7 @@ export interface AdapterStatus {
   skippedReason?: string;
   durationMs?: number;
   findingsCount?: number;
+  category?: string;
 }
 
 export interface CategoryScore {
