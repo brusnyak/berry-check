@@ -3,7 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { runExternalAdapters } from './adapters/registry.ts';
 import { runNativeAnalyzers } from './analyzers/index.ts';
 import { generateAuditPack, runAiReview } from './auditPack.ts';
@@ -13,7 +15,14 @@ import { deduplicateFindings, deduplicateUnverified } from './dedup.ts';
 import { evaluateGate } from './gate.ts';
 import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
-export const BERRYCHECK_VERSION = '0.1.0';
+export const BERRYCHECK_VERSION = (() => {
+  try {
+    const pkgPath = fileURLToPath(new URL('./package.json', import.meta.url));
+    return JSON.parse(require('node:fs').readFileSync(pkgPath, 'utf8')).version;
+  } catch {
+    return '0.1.0';
+  }
+})();
 
 export * from './types.ts';
 export { ADAPTER_CATALOG, formatAdapterCatalogPretty } from './adapters/catalog.ts';
