@@ -134,7 +134,7 @@ function recallOf(berrys: Finding[], reals: RealFinding[], toolId: string) {
   return { r: reals.length ? (reals.length - missed.length) / reals.length : 1, n: reals.length, missed };
 }
 
-describe('neighbour ShipCheck vs real ai-shipcheck reliability', () => {
+describe.skipIf(!fs.existsSync(SHIPCHECK_DIR))('neighbour ShipCheck vs real ai-shipcheck reliability', () => {
   it('ai-shipcheck attributions are precise & high-recall on real ShipCheck tree', async () => {
     const bin = resolveAiShipcheck();
     if (!bin) {

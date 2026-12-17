@@ -15,3 +15,5 @@
 4. **Bounded Audit Pack (`src/auditPack.ts`)**:
    - Deterministically extracts prioritized slices (code context window, diff hunk, 1-hop relative imports, `unverifiedChecks`, and targeted rubrics) capped at 48 KB into `.berrycheck/audit-pack.json` and `.berrycheck/audit-pack.md`.
    - Optional `--ai-review` passes the bounded pack to `@google/genai` (`ai.interactions.create` with `store: false`).
+
+For the long-term vision, 3-tier anti-bloat governance, and pre-flight plan gate, see [FLAGSHIP_BLUEPRINT.md](FLAGSHIP_BLUEPRINT.md).

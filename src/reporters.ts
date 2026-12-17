@@ -68,97 +68,163 @@ function selectFindingsForPretty(findings: Finding[]): {
   return { visible, omittedCves, omittedTail, omittedFindings };
 }
 
+function wrapText(text: string, width = 76): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
+  const out: string[] = [];
+  let line = '';
+  for (const w of words) {
+    if (!line) {
+      line = w;
+    } else if (line.length + 1 + w.length <= width) {
+      line += ` ${w}`;
+    } else {
+      out.push(line);
+      line = w;
+    }
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function pushWrapped(
+  lines: string[],
+  label: string,
+  labelColor: string | null,
+  text: string,
+  indent = '     ',
+  textColor?: string
+): void {
+  const wrapped = wrapText(text, 74);
+  if (wrapped.length === 0) return;
+  const styledLabel = labelColor ? ansi(label, labelColor) : label;
+  const firstText = textColor ? ansi(wrapped[0], textColor) : wrapped[0];
+  lines.push(`${indent}${styledLabel}  ${firstText}`);
+  const pad = ' '.repeat(indent.length + label.length + 2);
+  for (let i = 1; i < wrapped.length; i++) {
+    const restText = textColor ? ansi(wrapped[i], textColor) : wrapped[i];
+    lines.push(`${pad}${restText}`);
+  }
+}
+
+const DIVIDER = '────────────────────────────────────────────────────────────────────────────';
+
+const SEVERITY_ORDER: Record<string, number> = {
+  critical: 5,
+  high: 4,
+  medium: 3,
+  low: 2,
+  warning: 1,
+};
+
+function formatCategoryRow(c: CategoryScore): string {
+  const name = c.category.padEnd(30);
+  if (c.status === 'clean') {
+    return `    ${name} ${ansi('✓  clean', '32')}`;
+  }
+  if (c.status === 'not assessed') {
+    return `    ${name} ${ansi('○  not assessed', '90')}`;
+  }
+  if (c.status === 'n/a') {
+    return `    ${name} ${ansi('–  n/a', '90')}`;
+  }
+  const noun = c.findingsCount === 1 ? 'finding' : 'findings';
+  const blockingNote = c.blockingCount > 0 ? ` (${c.blockingCount} blocking)` : '';
+  const statusStr = `✗  ${c.findingsCount} ${noun}${blockingNote}`;
+  return `    ${name} ${ansi(statusStr, c.blockingCount > 0 ? '31;1' : '33')}`;
+}
+
 export function formatPrettyReport(report: ScanReport): string {
   const lines: string[] = [];
 
   const badgeText =
     report.verdict === 'GO'
-      ? ansi('  GO  ', '42;30;1')
+      ? ansi(' GO ', '42;30;1')
       : report.verdict === 'CONDITIONAL GO'
-        ? ansi('  CONDITIONAL GO  ', '43;30;1')
-        : ansi('  NO-GO  ', '41;37;1');
+        ? ansi(' CONDITIONAL GO ', '43;30;1')
+        : ansi(' NO-GO ', '41;37;1');
 
-  const repoLabel = ansi(path.basename(report.targetDir) || report.targetDir, '90');
+  const repoName = path.basename(report.targetDir) || report.targetDir;
+  const metaTail = ansi(`v${report.version} · --${report.scope} · ${report.durationMs} ms`, '90');
 
   lines.push('');
-  lines.push(`  ${badgeText}    ${repoLabel}`);
-  lines.push('');
+  lines.push(`  ${badgeText}  ${ansi(repoName, '1')}  ${metaTail}`);
+  lines.push(`  ${ansi(DIVIDER, '90')}`);
 
-  const stackParts = [
-    ...report.capabilities.frameworks,
-    ...report.capabilities.languages,
-  ];
+  const stackParts = [...report.capabilities.frameworks, ...report.capabilities.languages];
   const activeSurfaces = Object.entries(report.capabilities.activeSurfaces)
     .filter(([, ev]) => ev.length > 0)
     .map(([name]) => name);
 
+  lines.push(`  ${ansi('Stack    ', '90')} ${stackParts.join(', ') || 'generic'}`);
+  lines.push(`  ${ansi('Surfaces ', '90')} ${activeSurfaces.join(', ') || 'none'}`);
   lines.push(
-    `  ${ansi('Detected:', '90')} ${stackParts.join(', ') || 'generic'} · surfaces: ${activeSurfaces.join(', ') || 'none'}`
-  );
-  lines.push(
-    `  ${ansi('Assessed:', '90')} ${report.capabilities.filesScanned} files (--${report.scope}) in ${report.durationMs} ms · ${report.summary.unverifiedCount} unverified · policy: ${report.licensePolicy}`
+    `  ${ansi('Assessed ', '90')} ${report.capabilities.filesScanned} files · ${report.summary.unverifiedCount} unverified · policy: ${report.licensePolicy}`
   );
 
   const ranAdapters = report.adapters.filter((a) => a.ran).map((a) => a.id);
   const missingApplicable = report.adapters
     .filter((a) => a.applicable && !a.ran && !a.available)
     .map((a) => a.id);
-  const adapterLine = [
+  const adapterParts = [
     ranAdapters.length > 0 ? ranAdapters.join(', ') : 'native analyzers only',
-    missingApplicable.length > 0 ? ansi(`(optional not installed: ${missingApplicable.join(', ')})`, '90') : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  lines.push(`  ${ansi('Adapters:', '90')} ${adapterLine}`);
+    missingApplicable.length > 0 ? ansi(`(not installed: ${missingApplicable.join(', ')})`, '90') : '',
+  ].filter(Boolean);
+  lines.push(`  ${ansi('Adapters ', '90')} ${adapterParts.join(' ')}`);
   lines.push('');
 
-  // Category status (plain labels, no invented scores)
-  lines.push(`  ${ansi('Categories:', '90')}`);
+  // Category status (aligned, single status + count)
+  lines.push(`  ${ansi('Categories', '1')}`);
   for (const c of report.categories) {
-    const countText =
-      c.findingsCount === 0
-        ? ansi('clean', '90')
-        : `${c.findingsCount} ${c.findingsCount === 1 ? 'finding' : 'findings'}`;
-    lines.push(`    ${c.category.padEnd(32)} ${c.status}  ${countText}`);
+    lines.push(formatCategoryRow(c));
   }
   lines.push('');
 
   // Findings block
   if (report.findings.length > 0) {
-    lines.push('');
-    lines.push(`  ${ansi('Findings', '1')}`);
+    lines.push(`  ${ansi(`Findings (${report.findings.length})`, '1')}`);
+    lines.push(`  ${ansi(DIVIDER, '90')}`);
     lines.push('');
 
     const { visible, omittedCves, omittedTail, omittedFindings } = selectFindingsForPretty(report.findings);
+    const failThreshold = SEVERITY_ORDER[report.failOn] ?? 4;
 
-    for (const f of visible) {
-      const sevLabel =
+    visible.forEach((f, idx) => {
+      const isBlocker = (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold;
+      const sevTag =
         f.severity === 'critical'
-          ? ansi('CRITICAL BLOCKER', '31;1')
+          ? ansi('CRITICAL', '31;1')
           : f.severity === 'high'
             ? ansi('HIGH', '31;1')
             : f.severity === 'medium'
               ? ansi('MEDIUM', '33;1')
               : ansi(f.severity.toUpperCase(), '36');
+      const blockerTag = isBlocker ? ` ${ansi('[BLOCKER]', '31;1')}` : '';
 
-      lines.push(`  ${sevLabel} ${ansi(f.title, '1')}`);
-      lines.push(`    ${ansi(`${f.path}:${f.line}`, '36')}`);
+      lines.push(`  ${ansi(`${idx + 1}.`, '90')} ${sevTag}${blockerTag}  ${ansi(f.title, '1')}`);
+      lines.push(`     ${ansi('Where', '90')}  ${ansi(`${f.path}:${f.line}`, '36')}`);
 
       const codeLine = f.snippet || readSourceLine(report.targetDir, f.path, f.line);
       if (codeLine) {
-        lines.push(`    ${ansi('│', '90')} ${ansi(codeLine, '90')}`);
+        lines.push(`     ${ansi('Code ', '90')}  ${ansi('│', '90')} ${ansi(codeLine, '90')}`);
       }
 
-      lines.push(`    ${f.description}`);
-      lines.push(`    ${ansi('Fix:', '32')} ${f.remediation}`);
+      pushWrapped(lines, 'Why  ', '90', f.description, '     ');
+
+      const normDesc = f.description.replace(/\s+/g, ' ').trim();
+      const normFix = f.remediation.replace(/\s+/g, ' ').trim();
+      if (normFix && normFix !== normDesc) {
+        pushWrapped(lines, 'Fix  ', '32', f.remediation, '     ');
+      }
 
       const confWord = f.confidence >= 0.9 ? 'high' : f.confidence >= 0.75 ? 'medium' : 'heuristic';
-      const tools = f.detectedBy.join('+');
+      const tools = f.detectedBy.join(' + ');
       lines.push(
-        `    ${ansi(`${f.ruleId} · confidence ${confWord} · via ${tools} · berry-check explain ${f.ruleId}`, '90')}`
+        `     ${ansi('Rule ', '90')}  ${ansi(`${f.ruleId} · confidence: ${confWord} · via ${tools}`, '90')}`
       );
       lines.push('');
-    }
+    });
 
     const totalOmitted = omittedCves + omittedTail;
     if (totalOmitted > 0) {
@@ -174,58 +240,71 @@ export function formatPrettyReport(report: ScanReport): string {
       );
       lines.push('');
     }
+
+    lines.push(
+      `  ${ansi('Tip:', '90')} Run ${ansi('npx berry-check explain <rule-id>', '36')} for rationale and fix examples.`
+    );
+    lines.push('');
   }
 
   // Unverified Checks (real coverage gaps for this repo's stack)
   if (report.unverifiedChecks.length > 0) {
-    lines.push(`  ${ansi('Unverified Checks (Coverage gaps for detected stack)', '33;1')}`);
-    lines.push('');
+    lines.push(`  ${ansi(`Unverified Checks (${report.unverifiedChecks.length})`, '33;1')}`);
+    lines.push(`  ${ansi(DIVIDER, '90')}`);
     for (const u of report.unverifiedChecks) {
-      lines.push(`  · ${ansi(u.check, '1')} ${ansi(`[${u.category}]`, '90')}`);
-      lines.push(`    ${u.reason}`);
-      lines.push(`    ${ansi('Verify:', '36')} ${u.howToVerify}`);
+      const catSuffix = `(${u.category})`;
+      const cleanName = u.check.endsWith(catSuffix)
+        ? u.check.slice(0, -catSuffix.length).trim()
+        : u.check;
+      lines.push(`  ${ansi('○', '33')} ${ansi(cleanName, '1')}  ${ansi(`[${u.category}]`, '90')}`);
+      pushWrapped(lines, 'Why   ', '90', u.reason, '    ');
+      pushWrapped(lines, 'Verify', '36', u.howToVerify, '    ');
     }
     lines.push('');
   }
 
   // Non-blocking runtime reminders
   if (report.runtimeReminders.length > 0) {
-    lines.push(`  ${ansi('Runtime Reminders (Non-blocking — verify in staging/console)', '90')}`);
+    lines.push(`  ${ansi('Runtime Reminders (Non-blocking — verify in staging/console)', '1')}`);
+    lines.push(`  ${ansi(DIVIDER, '90')}`);
     for (const r of report.runtimeReminders) {
-      lines.push(`  · ${r.check} ${ansi(`[${r.category}]`, '90')} — ${ansi(r.howToVerify, '90')}`);
+      lines.push(`  ${ansi('•', '90')} ${r.check}  ${ansi(`[${r.category}]`, '90')}`);
+      pushWrapped(lines, 'Action', '90', r.howToVerify, '    ', '90');
     }
     lines.push('');
   }
 
   // Verdict Summary
   lines.push(`  ${ansi('Verdict', '1')}`);
-  lines.push('');
+  lines.push(`  ${ansi(DIVIDER, '90')}`);
   if (report.summary.blockingCount > 0) {
     lines.push(
-      `  · ${report.summary.blockingCount} blocking issue(s) (>= ${report.failOn}) force NO-GO (exit 1).`
+      `  ${ansi('✗', '31;1')} ${report.summary.blockingCount} blocking issue(s) (>= ${report.failOn}) force NO-GO (exit 1).`
     );
   } else if (report.verdict === 'CONDITIONAL GO') {
     lines.push(
-      `  · 0 blocking issues, with ${report.summary.warningCount} warning(s) and ${report.summary.unverifiedCount} unverified check(s) -> CONDITIONAL GO (exit ${report.exitCode}).`
+      `  ${ansi('!', '33;1')} 0 blocking issues, ${report.summary.warningCount} warning(s), ${report.summary.unverifiedCount} unverified check(s) -> CONDITIONAL GO (exit ${report.exitCode}).`
     );
   } else {
-    lines.push('  · All assessed checks passed with zero unverified stack gaps -> GO (exit 0).');
+    lines.push(
+      `  ${ansi('✓', '32;1')} All assessed checks passed with zero unverified stack gaps -> GO (exit 0).`
+    );
   }
 
   if (report.summary.deduplicatedCount > 0) {
     lines.push(
-      `  · Merged ${report.summary.deduplicatedCount} duplicate finding(s) across external adapters.`
+      `  ${ansi('•', '90')} Merged ${report.summary.deduplicatedCount} duplicate finding(s) across external adapters.`
     );
   }
 
   if (report.auditPackPath) {
-    lines.push(`  · Audit pack written to ${report.auditPackPath}`);
+    lines.push(`  ${ansi('•', '90')} Audit pack written to ${report.auditPackPath}`);
   }
 
   if (report.aiReview) {
     lines.push('');
     lines.push(`  ${ansi('Gemini AI Deep Review', '1')}`);
-    lines.push('');
+    lines.push(`  ${ansi(DIVIDER, '90')}`);
     for (const line of report.aiReview.split(/\r?\n/)) {
       lines.push(`  ${line}`);
     }

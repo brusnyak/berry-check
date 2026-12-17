@@ -20,13 +20,25 @@ function sha256(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
+function hostOs(): 'darwin' | 'linux' | 'win32' {
+  const p = os.platform();
+  return p === 'darwin' || p === 'linux' || p === 'win32' ? p : 'linux';
+}
+
+function hostArch(): 'arm64' | 'x64' | 'ia32' {
+  const a = os.arch();
+  if (a === 'arm64') return 'arm64';
+  if (a === 'ia32') return 'ia32';
+  return 'x64';
+}
+
 function makePin(sha: string, url = 'https://example.com/bin'): BinaryPin {
   return {
     id: 'testtool',
     name: 'TestTool',
     version: '1.0.0',
     binaryName: 'testtool',
-    platforms: [{ os: 'darwin', arch: 'arm64', url, sha256: sha }],
+    platforms: [{ os: hostOs(), arch: hostArch(), url, sha256: sha }],
   };
 }
 
@@ -90,12 +102,13 @@ describe('resolveCachedBinary', () => {
   it('returns null when no platform entry matches the current machine', async () => {
     const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bincache-platform-'));
     tempPaths.push(cacheDir);
+    const nonMatchingOs = hostOs() === 'win32' ? 'darwin' : 'win32';
     const pin: BinaryPin = {
       id: 'testtool',
       name: 'TestTool',
       version: '1.0.0',
       binaryName: 'testtool',
-      platforms: [{ os: 'linux', arch: 'x64', url: 'https://example.com/bin', sha256: 'deadbeef' }],
+      platforms: [{ os: nonMatchingOs, arch: 'ia32', url: 'https://example.com/bin', sha256: 'deadbeef' }],
     };
     const res = await resolveCachedBinary(pin, { cacheDir, fetchImpl: downloadToBuffer });
     expect(res).toBeNull();

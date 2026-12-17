@@ -1,13 +1,13 @@
 # BerryCheck AGENTS.md
 
-BerryCheck v0.1.4 — multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI.
+BerryCheck v0.1.5 — multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI.
 Type: `module`, Node >= 20 (`Node >= 22` recommended for bundled `ai-shipcheck`).
 
 ## Essential Commands
 
 | Command | Purpose |
 |---|---|
-| `npm test` | `vitest run` — runs 23 tests across `tests/selection.test.ts`, `tests/ideal-state.test.ts`, and `tests/benchmarks.test.ts` |
+| `npm test` | `vitest run` — runs the test suite across `tests/` (excluding `tests/fixtures/`) |
 | `npm run lint` | `tsc --noEmit` — typecheck only |
 | `npm run build` | esbuild bundles `src/cli.ts` → `dist/cli.js` and `src/index.ts` → `dist/index.js`; removes `dist/` first |
 | `npm run benchmark` | Runs `berry-check` alongside locally installed standalone tools across `tests/fixtures/` |

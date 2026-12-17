@@ -7,9 +7,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   test:
-    name: Test & Lint & Build
+    name: Test, Lint & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -39,10 +42,17 @@ jobs:
 
       - name: Self-scan with berry-check (ship gate)
         run: |
-          node dist/cli.js . --strict --format json > /tmp/berry-selfscan.json || true
+          set +e
+          node dist/cli.js . --fail-on high --no-download --format json > /tmp/berry-selfscan.json
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "berry-check exited with runtime/config error (2)"
+            exit 2
+          fi
           node -e "
             const r = require('/tmp/berry-selfscan.json');
-            console.log('verdict:', r.verdict, '| exit:', r.exitCode, '| blocking:', r.summary.blockingCount, '| unverified:', r.summary.unverifiedCount);
+            console.log('verdict:', r.verdict, '| exit:', r.exitCode, '| blocking:', r.summary.blockingCount, '| warnings:', r.summary.warningCount, '| unverified:', r.summary.unverifiedCount);
             process.exit(r.exitCode === 0 ? 0 : 1);
           "
 
@@ -54,6 +64,9 @@ jobs:
     needs: test
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -6,59 +6,79 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache-2.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >=20"></a>
   <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-18%20integrated-emerald.svg" alt="Adapters"></a>
+  <a href="https://github.com/brusnyak/berry-check/actions/workflows/ci-cd.yml"><img src="https://github.com/brusnyak/berry-check/actions/workflows/ci-cd.yml/badge.svg" alt="CI / CD"></a>
 </p>
 
 ```bash
-# Run directly from GitHub (builds automatically via npm prepare)
-npx github:<your-org>/berry-check .
-
-# Or via npm (includes ai-shipcheck out of the box on Node >= 22)
 npx berry-check .
 ```
 
-**Local-first · Stack-driven routing · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, AI & MCP**
+**Local-first · Zero-config `npx` · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, AI & MCP**
 
 ---
 
+## About
+
+**BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get one unified verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) backed by real tool findings—never invented scores.
+
+It combines:
+- **Multi-language external scanners** (`ai-shipcheck`, `gitleaks`, `opengrep`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `trivy`, `osv-scanner`, `tsc`, `npm-audit`, `pnpm-audit`, `mcp-scan`, plus zero-binary OSV.dev lockfile checking via `osv-native` and SHA-256-verified binary caching).
+- **Native business, AI & MCP analyzers** that catch high-impact production failures generic SAST misses: Stripe raw-body ordering bugs, missing webhook idempotency, client-trusted pricing, weak JWT fallbacks, wildcard CORS + credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
+
+---
+
+## Sample Output
+
 ```text
-    NO-GO      my-ai-saas
+   NO-GO   my-ai-saas  v0.1.5 · --full · 418 ms
+  ────────────────────────────────────────────────────────────────────────────
+  Stack     express, typescript, python
+  Surfaces  billing, aiLlm, mcp, authDb
+  Assessed  24 files · 1 unverified · policy: local-byo
+  Adapters  ai-shipcheck, gitleaks, opengrep, osv-native, tsc (not installed: trivy)
 
-  Detected: express, typescript, python · surfaces: billing, aiLlm, mcp, authDb
-  Assessed: 24 files (--full) in 42 ms · 0 unverified · policy: local-byo
-  Adapters: ai-shipcheck, ruff, gitleaks, tsc
+  Categories
+    Security & Secrets             ✓  clean
+    Auth & Access Control          ✓  clean
+    Database & Data Safety         ✓  clean
+    Billing & Revenue Integrity    ✗  1 finding (1 blocking)
+    AI Cost & Agent Safety         ✓  clean
+    MCP & Tool Boundaries          ✓  clean
+    Reliability & Tests            ✓  clean
+    Privacy & Compliance           ○  not assessed
+    Operations & Distribution      ✓  clean
 
-  Categories:
-    Security & Secrets               findings  1 finding
-  Auth & Access Control            clean    clean
-  Database & Data Safety           clean    clean
-  Billing & Revenue Integrity      clean    clean
-  AI Cost & Agent Safety           clean    clean
-  MCP & Tool Boundaries            n/a      n/a
-  Reliability & Tests              clean    clean
-  Privacy & Compliance             clean    clean
-  Operations & Distribution        clean    clean
+  Findings (1)
+  ────────────────────────────────────────────────────────────────────────────
 
-  Findings
+  1. HIGH [BLOCKER]  Billing webhook handler lacks event-ID idempotency deduplication
+     Where  server.ts:1
+     Code   │ app.post('/webhook', (req, res) => {
+     Why    Payment providers guarantee at-least-once webhook delivery. No
+            event.id inbox table or idempotency guard was detected.
+     Fix    Record processed event.id values in a unique DB constraint
+            (INSERT ... ON CONFLICT DO NOTHING).
+     Rule   berry:billing-missing-idempotency · confidence: medium · via berry-check
 
-  HIGH Billing webhook handler lacks event-ID idempotency deduplication
-    server.ts:1
-    Payment providers guarantee at-least-once webhook delivery. No event.id inbox table or
-    idempotency guard was detected.
-    Fix: Record processed event.id values in a unique DB constraint (INSERT ... ON CONFLICT DO NOTHING).
-    berry:billing-missing-idempotency · confidence medium · via berry-check · berry-check explain berry:billing-missing-idempotency
+  Tip: Run npx berry-check explain <rule-id> for rationale and fix examples.
 
-  Unverified Checks (Coverage gaps for detected stack)
-  · Trivy (Security & Secrets) [Security & Secrets]
-    trivy binary not found; filesystem CVE/IaC scan was skipped.
-    Verify: Install trivy (brew install trivy), then run: npx berry-check .
+  Unverified Checks (1)
+  ────────────────────────────────────────────────────────────────────────────
+  ○ Trivy  [Security & Secrets]
+    Why     trivy binary not found; filesystem CVE/IaC scan was skipped.
+    Verify  Install trivy (brew install trivy), then run: npx berry-check .
 
   Runtime Reminders (Non-blocking — verify in staging/console)
-  · Live Payment Provider Webhook Delivery & Secret Rotation [Billing & Revenue Integrity] — stripe trigger checkout.session.completed
-  · Live Database Row-Level Security & Migration Rollback [Database & Data Safety] — Run cross-tenant integration tests with two distinct user JWTs against staging DB.
+  ────────────────────────────────────────────────────────────────────────────
+  • Live Payment Provider Webhook Delivery & Secret Rotation  [Billing & Revenue Integrity]
+    Action  stripe trigger checkout.session.completed
+  • Live Database Row-Level Security & Migration Rollback  [Database & Data Safety]
+    Action  Run cross-tenant integration tests with two distinct user JWTs against staging DB.
 
   Verdict
-  · 0 blocking issues, with 1 warning(s) and 0 unverified check(s) -> CONDITIONAL GO (exit 0).
-  · Merged 3 duplicate finding(s) across external adapters.
+  ────────────────────────────────────────────────────────────────────────────
+  ✗ 1 blocking issue(s) (>= high) force NO-GO (exit 1).
+  • Merged 3 duplicate finding(s) across external adapters.
 
   berry-check v0.1.5 · Static & external-adapter orchestration — not a security certification.
 ```
@@ -69,11 +89,11 @@ Existing scanners cover isolated slices: `ai-shipcheck` excels at JS/TS rules, `
 
 BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer**:
 
-1. **Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, containers/IaC, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
+1. **Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, containers/IaC, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
 2. **Deterministic Stack-Driven Tool Selection**: Automatically picks the right tools for your project (`ai-shipcheck`, `tsc`, `npm-audit`, `pnpm-audit`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `gitleaks`, `opengrep`, `osv-scanner`, `trivy`, `mcp-scan`, plus `--exec` for `pytest`, `promptfoo`, `garak`, local-BYO `semgrep`/`bearer`, and the zero-binary `osv-native` OSV.dev lockfile scanner) via `execFile` with strict timeouts—without nagging about unrelated languages or redundant scanners.
-3. **Honest Category Scoring**: Categories with zero executed checks are reported as `not assessed` (never faked as `100 clean`), missing stack-relevant tools appear in `unverifiedChecks`, and non-static production checks appear as non-blocking `runtimeReminders`.
-4. **Adds Native Business, AI, Auth & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, weak JWT fallbacks, wildcard CORS with credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
-5. **Emits Bounded `--audit-pack` Bundles**: Offline slice extraction (`.berrycheck/audit-pack.json` and `.berrycheck/audit-pack.md`) for coding agents, with optional `--ai-review` via Gemini.
+3. **Honest Category Status**: Categories with zero executed checks are reported as `not assessed` (never faked as `clean`), missing stack-relevant tools appear in `Unverified Checks`, and non-static production checks appear as non-blocking `Runtime Reminders`.
+4. **Native Business, AI, Auth & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, weak JWT fallbacks, wildcard CORS with credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
+5. **Bounded `--audit-pack` Bundles**: Offline slice extraction (`.berrycheck/audit-pack.json` and `.berrycheck/audit-pack.md`) for coding agents, with optional `--ai-review` via Gemini.
 
 ## Nine Standardized Categories
 
@@ -92,50 +112,50 @@ BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer*
 ## Usage
 
 ```bash
-npx berry-check .                        # Full repository static scan (default)
-npx berry-check . --diff                 # Scope scan to changed git files
-npx berry-check . --adapter gitleaks     # Run only specific adapter(s)
-npx berry-check . --category "Security & Secrets"  # Filter to specific category
-npx berry-check . --allow-npx            # Auto-run missing adapters via npx / uvx
-npx berry-check . --oss-only             # Skip source-available tools (Semgrep Rules v1.0, Bearer ELv2)
-npx berry-check . --exec                 # Enable code-executing / network-probing adapters (pytest, promptfoo)
-npx berry-check . --strict               # Exit 1 on CONDITIONAL GO (warnings or unverifiedChecks)
-npx berry-check . --offline              # Never download missing binaries; fail closed on cache miss
-npx berry-check . --no-download          # Use local PATH / npx fallbacks only (no binary cache fetch)
-npx berry-check . --format json          # Also: pretty | markdown | sarif
-npx berry-check . --audit-pack           # Write bounded offline bundle to .berrycheck/
+npx berry-check .                           # Full repository static scan (default)
+npx berry-check . --diff                    # Scope scan to changed git files
+npx berry-check . --adapter gitleaks        # Run only specific adapter(s)
+npx berry-check . --category "Security & Secrets"  # Filter to a specific category
+npx berry-check . --no-allow-npx            # Disable auto-running missing adapters via npx/uvx/pipx
+npx berry-check . --oss-only                # Skip source-available tools (Semgrep Rules v1.0, Bearer ELv2)
+npx berry-check . --exec                    # Enable code-executing / network-probing adapters (pytest, promptfoo)
+npx berry-check . --strict                  # Exit 1 on CONDITIONAL GO (warnings or unverifiedChecks)
+npx berry-check . --offline                 # Never download missing binaries; fail closed on cache miss
+npx berry-check . --no-download             # Use local PATH / npx fallbacks only (no binary cache fetch)
+npx berry-check . --format json             # Also: pretty | markdown | sarif
+npx berry-check . --audit-pack              # Write bounded offline bundle to .berrycheck/
 npx berry-check . --audit-pack --ai-review  # Opt-in Gemini review (requires GEMINI_API_KEY)
 
-npx berry-check doctor                   # Check PATH/venv/go binaries, versions & licenses
-npx berry-check adapters                 # Print adaptive adapter & license compatibility matrix
-npx berry-check rules                    # List all native BerryCheck rules
-npx berry-check explain <rule-id>        # Show why a rule matters and how to fix it
-npx berry-check init                     # Create starter .berrycheck.json
+npx berry-check doctor                      # Check PATH/venv/go binaries, versions & licenses
+npx berry-check adapters                    # Print adaptive adapter & license compatibility matrix
+npx berry-check rules                       # List all native BerryCheck rules
+npx berry-check explain <rule-id>           # Show why a rule matters and how to fix it
+npx berry-check init                        # Create starter .berrycheck.json
 ```
 
 ### Exit Codes
 
 - `0`: `GO`, or `CONDITIONAL GO` (warnings or `unverifiedChecks` present, unless `--strict` is passed).
-- `1`: `NO-GO` (one or more findings $\ge$ `--fail-on`, or `CONDITIONAL GO` with `--strict`).
+- `1`: `NO-GO` (one or more findings `>=` `--fail-on`, or `CONDITIONAL GO` with `--strict`).
 - `2`: Invalid CLI arguments, malformed `.berrycheck.json`, or runtime error.
 
-## Running Directly from GitHub
+### GitHub Actions CI/CD
 
-BerryCheck includes a `"prepare": "npm run build"` script and `esbuild` in `devDependencies`. When someone runs:
-
-```bash
-npx github:<your-org>/berry-check .
+```yaml
+- name: Run BerryCheck ship gate
+  run: npx berry-check . --fail-on high --no-download
 ```
 
-npm downloads the repository, installs build tools in an isolated cache, runs `npm run build` to produce `dist/cli.js`, and executes it immediately—no committed `dist/` folder required.
+Add `--strict` to also fail CI on medium/low warnings or missing optional adapters, or `--format sarif` to upload results to GitHub Code Scanning.
 
-For local development:
+## Local Development
 
 ```bash
+git clone https://github.com/brusnyak/berry-check.git
+cd berry-check
 npm install
 npm run build
-npm link
-berry-check doctor
+npm test
 ```
 
 ## Documentation
@@ -144,8 +164,10 @@ berry-check doctor
 | :--- | :--- |
 | [Adaptive Adapter & License Matrix](docs/ADAPTERS.md) | All integrated & candidate tools, licenses (`MIT`, `Apache-2.0`, `LGPL-2.1`, `ELv2`), and policy rules |
 | [CLI Reference](docs/CLI.md) | Complete command-line flags, `.berrycheck.json` schema, and exit code contract |
+| [Output Style](docs/OUTPUT_STYLE.md) | Terminal layout and machine-readable output contract |
 | [Native Rules Catalog](docs/RULES.md) | Detailed documentation for Billing, AI/LLM, MCP, Database, Privacy, and Package rules |
 | [Architecture](docs/ARCHITECTURE.md) | Capability graph, subprocess isolation, deduplication, and bounded `--audit-pack` |
+| [Flagship Blueprint & Roadmap](docs/FLAGSHIP_BLUEPRINT.md) | Comprehensive vision across trading, AI agents, game dev, media pipelines, and the pre-flight plan gate |
 
 ## License
 

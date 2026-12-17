@@ -27,7 +27,7 @@ export const BERRYCHECK_VERSION = (() => {
       // continue
     }
   }
-  return '0.1.4';
+  return '0.1.5';
 })();
 
 export * from './types.ts';
@@ -63,10 +63,15 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     Promise.resolve(runNativeAnalyzers(graph, config, options.scope)),
   ]);
 
-  const { findings, deduplicatedCount } = deduplicateFindings([
+  const { findings: dedupedFindings, deduplicatedCount } = deduplicateFindings([
     ...externalRes.findings,
     ...nativeRes.findings,
   ]);
+  const disabledRules = new Set(config.rules?.disable ?? []);
+  const findings =
+    disabledRules.size > 0
+      ? dedupedFindings.filter((f) => !disabledRules.has(f.ruleId))
+      : dedupedFindings;
   const unverifiedChecks = deduplicateUnverified([
     ...externalRes.unverifiedChecks,
     ...nativeRes.unverifiedChecks,

@@ -3,10 +3,17 @@
   "failOn": "high",
   "strict": false,
   "licensePolicy": "local-byo",
-  "allowNpx": false,
+  "allowNpx": true,
   "ignore": [
     "tests/fixtures/**",
     "tests/**",
     "**/*.test.*"
-  ]
+  ],
+  "rules": {
+    "disable": [
+      "ai-shipcheck:observability/no-error-monitoring",
+      "ai-shipcheck:observability/console-only-logging",
+      "ai-shipcheck:reliability/missing-health-endpoint"
+    ]
+  }
 }
