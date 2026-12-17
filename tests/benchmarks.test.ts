@@ -8,9 +8,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { formatPrettyReport, runScan } from '../src/index.ts';
 import type { CliOptions, Finding, ScanReport } from '../src/types.ts';
+
+vi.mock('../src/adapters/bin-cache', () => ({
+  resolveCachedBinary: vi.fn(() => Promise.resolve(null)),
+}));
+
+const origFetch = globalThis.fetch;
+beforeEach(() => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = origFetch;
+});
 
 const execFileAsync = promisify(execFile);
 

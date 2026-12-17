@@ -18,6 +18,7 @@ import type { ResolveFallbackOptions, ResolvedBinary } from '../../src/adapters/
 import type { BerryConfig, CapabilityGraph, CliOptions, SurfaceName } from '../../src/types.ts';
 
 const originalPath = process.env.PATH ?? '';
+const originalHome = process.env.HOME ?? '';
 const tempDirs: string[] = [];
 
 const mockLocalBins = new Set<string>();
@@ -69,6 +70,10 @@ vi.mock('../../src/adapters/runner.ts', async () => {
       mockExecBinary(resolvedPath, args, cwd, timeoutMs),
   };
 });
+
+vi.mock('../../src/adapters/bin-cache.ts', () => ({
+  resolveCachedBinary: vi.fn(() => Promise.resolve(null)),
+}));
 
 function makeGraph(overrides: Partial<CapabilityGraph> = {}): CapabilityGraph {
   const surfaces: Record<SurfaceName, { active: boolean; evidence: string[] }> = {
@@ -146,6 +151,7 @@ function statusFor(
 
 afterEach(() => {
   process.env.PATH = originalPath;
+  process.env.HOME = originalHome;
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -169,7 +175,7 @@ describe('ADAPTER_CATALOG fetch & install metadata for all 18 integrated adapter
 
   it('has 18 integrated adapters matching ADAPTER_REGISTRY', () => {
     expect(integrated).toHaveLength(18);
-    expect(ADAPTER_REGISTRY).toHaveLength(18);
+    expect(ADAPTER_REGISTRY).toHaveLength(19);
     for (const entry of integrated) {
       expect(entry.installCommand, `${entry.id} has installCommand`).toBeTruthy();
     }
@@ -217,6 +223,12 @@ describe('real resolveBinary() fallback resolution', () => {
     }
 
     process.env.PATH = binDir;
+    // findLocalBinary() also probes os.homedir()/.local/bin, which on this
+    // machine contains a real uvx. Point HOME at an empty dir so resolution is
+    // hermetic and only the shims in binDir are discoverable.
+    const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'berrycheck-home-'));
+    tempDirs.push(fakeHome);
+    process.env.HOME = fakeHome;
 
     // 1. Node fallback via npx
     const promptfooRes = actualRunner.resolveBinary('promptfoo', repoDir, {
@@ -289,14 +301,14 @@ describe('real resolveBinary() fallback resolution', () => {
   });
 });
 
-describe('auto-run coverage across all 18 integrated adapters', () => {
+describe('auto-run coverage across all 19 integrated adapters', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockLocalBins.clear();
     process.env.PATH = originalPath;
   });
 
-  it('auto-runs all 18 integrated adapters on a polyglot repo when runtimes are available', async () => {
+  it('auto-runs all 19 integrated adapters on a polyglot repo when runtimes are available', async () => {
     const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'berrycheck-polyglot-'));
     tempDirs.push(tmpRepo);
     fs.writeFileSync(path.join(tmpRepo, 'run.hitlog.jsonl'), '', 'utf8');
@@ -440,7 +452,7 @@ describe('auto-run coverage across all 18 integrated adapters', () => {
       makeOptions({ targetDir: tmpRepo, exec: true })
     );
 
-    expect(result.statuses).toHaveLength(18);
+    expect(result.statuses).toHaveLength(19);
     for (const s of result.statuses) {
       expect(s.applicable, `${s.id} should be applicable`).toBe(true);
       expect(s.ran, `${s.id} should have run (skippedReason=${s.skippedReason})`).toBe(true);

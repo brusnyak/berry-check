@@ -159,7 +159,10 @@ export function analyzeMcpSurface(graph: CapabilityGraph): Finding[] {
         }
       }
 
-      if (/listen\s*\([^)]*0\.0\.0\.0|host\s*=\s*["']0\.0\.0\.0["']/i.test(maskedLine)) {
+      // 0.0.0.0 bind check must run on the RAW line because the address is a
+      // string literal that maskNonCodeTokens would blank out.
+      const isDocExample = /example(Bad|Good)/.test(l);
+      if (!isDocExample && /listen\s*\([^)]*0\.0\.0\.0|host\s*=\s*["']0\.0\.0\.0["']/i.test(l)) {
         const hasAuth = /bearer|oauth|authorization|apiKey|x-api-key|authenticate/i.test(maskedContent);
         if (!hasAuth) {
           findings.push({

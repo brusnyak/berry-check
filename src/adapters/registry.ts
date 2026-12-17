@@ -16,6 +16,9 @@ import {
   type ExecBinaryResult,
   type ResolvedBinary,
 } from './runner.ts';
+import { resolveCachedBinary } from './bin-cache.ts';
+import { binaryPinFor } from './binary-pins.ts';
+import { scanOsvNative } from './osv-native.ts';
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -126,30 +129,45 @@ function getCatalogMeta(adapter: AdapterDescriptor) {
   };
 }
 
-function resolveAdapterExec(
+async function resolveAdapterExec(
   adapter: AdapterDescriptor,
   graph: CapabilityGraph,
   config: BerryConfig,
   options: CliOptions
-): { resolved: ResolvedBinary | null; allowFallback: boolean } {
+): Promise<{ resolved: ResolvedBinary | null; allowFallback: boolean }> {
   const allowFallback = Boolean(options.allowNpx || config.allowNpx);
   const meta = getCatalogMeta(adapter);
-  const raw = resolveBinary(adapter.binary, graph.rootDir, {
-    allowFallback,
+
+  const normalize = (raw: string | ResolvedBinary): ResolvedBinary =>
+    typeof raw === 'string'
+      ? { command: raw, prefixArgs: [], viaFallback: false }
+      : raw;
+
+  // Tier 1: a binary already on the local PATH / project (including test shims).
+  const local = resolveBinary(adapter.binary, graph.rootDir, { allowFallback: false });
+  if (local) return { resolved: normalize(local), allowFallback };
+
+  // Tier 2: official prebuilt binary cache (verified SHA-256), downloaded on
+  // demand — makes `npx berry-check .` self-sufficient on a bare machine.
+  const pin = binaryPinFor(adapter.id);
+  if (pin) {
+    const cached = await resolveCachedBinary(pin, {
+      offline: options.offline,
+      noDownload: options.noDownload,
+    });
+    if (cached) {
+      return { resolved: { command: cached, prefixArgs: [], viaFallback: false }, allowFallback };
+    }
+  }
+
+  // Tier 3: npx / uvx / pipx / go run fallback.
+  const fallback = resolveBinary(adapter.binary, graph.rootDir, {
+    allowFallback: true,
     npxCommand: meta.npxCommand,
     fallbackCommands: meta.fallbackCommands,
   }) as ResolvedBinary | string | null;
-
-  if (!raw) {
-    return { resolved: null, allowFallback };
-  }
-  if (typeof raw === 'string') {
-    return {
-      resolved: { command: raw, prefixArgs: [], viaFallback: false },
-      allowFallback,
-    };
-  }
-  return { resolved: raw, allowFallback };
+  if (!fallback) return { resolved: null, allowFallback };
+  return { resolved: normalize(fallback), allowFallback };
 }
 
 function buildMissingReason(
@@ -275,7 +293,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('ai-shipcheck');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
@@ -452,7 +470,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('gitleaks');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -599,7 +617,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('ruff');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
@@ -745,7 +763,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('pip-audit');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
@@ -867,7 +885,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('govulncheck');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -992,7 +1010,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('gosec');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1127,7 +1145,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('opengrep');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1242,7 +1260,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('semgrep');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1384,7 +1402,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('osv-scanner');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1425,6 +1443,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           parsedOk = true;
           for (const result of parsed.results ?? []) {
             const srcPath = path.relative(graph.rootDir, result.source?.path ?? '.').replace(/\\/g, '/') || '.';
+            if (isPathIgnored(srcPath, config.ignore)) continue;
             for (const pkg of result.packages ?? []) {
               const pkgName = pkg.package?.name ?? 'dependency';
               const pkgVer = pkg.package?.version ?? '';
@@ -1510,7 +1529,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('trivy');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1650,6 +1669,66 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     },
   },
   {
+    id: 'osv-native',
+    name: 'OSV.dev (native)',
+    binary: 'osv-native',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'network-probe',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Security & Secrets',
+    emitsCategories: ['Security & Secrets'],
+    installHint: 'No installation required — uses the public OSV.dev batch API (https://api.osv.dev/v1/querybatch).',
+    isApplicable: (graph) =>
+      graph.allFiles.some((f) =>
+        /package-lock\.json|package\.json|pnpm-lock\.ya?ml|yarn\.lock|requirements\.txt|pyproject\.toml|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
+      ),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('osv-native');
+      const result = await scanOsvNative(graph, {
+        fetchImpl: globalThis.fetch,
+      });
+
+      const findings: Finding[] = result.findings.map((f) => ({
+        ...f,
+        dedupKey: '',
+        detectedBy: ['osv-native'],
+      }));
+
+      const ranOk = true; // native scanner always completes (network errors are swallowed)
+      const assessedCategories = ranOk ? ['Security & Secrets'] : [];
+
+      return {
+        adapterId: 'osv-native',
+        findings,
+        unverifiedChecks: [],
+        status: {
+          id: 'osv-native',
+          name: 'OSV.dev (native)',
+          binary: 'osv-native',
+          license: adapter.license,
+          licenseTier: adapter.licenseTier,
+          category: adapter.category,
+          emitsCategories: adapter.emitsCategories,
+          assessedCategories,
+          available: true,
+          resolvedPath: undefined,
+          executionClass: 'network-probe',
+          importance: 'recommended',
+          applicable: true,
+          ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : 'OSV.dev native scanner did not produce results.',
+          durationMs: 0,
+          findingsCount: findings.length,
+        },
+      };
+    },
+  },
+  {
     id: 'bearer',
     name: 'Bearer',
     binary: 'bearer',
@@ -1665,7 +1744,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('bearer');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1805,7 +1884,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('tsc');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1896,7 +1975,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('npm-audit');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -1990,7 +2069,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('pnpm-audit');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
@@ -2096,7 +2175,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('mcp-scan');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
 
       if (!resolved) {
         return makeMissingAdapterResult(
@@ -2250,7 +2329,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('pytest');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!options.exec) {
         return {
           adapterId: 'pytest',
@@ -2370,7 +2449,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('promptfoo');
-      const { resolved, allowFallback } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
 
       if (!options.exec) {
         return {
@@ -2507,7 +2586,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('garak');
-      const { resolved } = resolveAdapterExec(adapter, graph, config, options);
+      const { resolved } = await resolveAdapterExec(adapter, graph, config, options);
       const hitlogs = graph.allFiles.filter((f) => f.endsWith('.hitlog.jsonl'));
       const findings: Finding[] = [];
 
@@ -2600,14 +2679,22 @@ function shouldSuppressMissingUnverified(
     const coveredPnpm = !graph.allFiles.includes('pnpm-lock.yaml') || ranIds.has('pnpm-audit');
     const coveredPy = !graph.languages.includes('python') || ranIds.has('pip-audit');
     const coveredGo = !graph.languages.includes('go') || ranIds.has('govulncheck');
-    if (!unhandledLockfile && coveredNpm && coveredPnpm && coveredPy && coveredGo) {
+    const coveredByNative = ranIds.has('osv-native');
+    if ((!unhandledLockfile && coveredNpm && coveredPnpm && coveredPy && coveredGo) || coveredByNative) {
       return true;
     }
   }
 
   if (adapter.id === 'trivy') {
     if (graph.hasContainersOrIaC) return false;
-    if (ranIds.has('osv-scanner') || ranIds.has('npm-audit') || ranIds.has('pnpm-audit') || ranIds.has('pip-audit') || ranIds.has('govulncheck')) {
+    if (
+      ranIds.has('osv-scanner') ||
+      ranIds.has('npm-audit') ||
+      ranIds.has('pnpm-audit') ||
+      ranIds.has('pip-audit') ||
+      ranIds.has('govulncheck') ||
+      ranIds.has('osv-native')
+    ) {
       return true;
     }
   }

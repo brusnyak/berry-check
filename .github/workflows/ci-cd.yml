@@ -37,6 +37,15 @@ jobs:
       - name: Build distribution (esbuild)
         run: npm run build
 
+      - name: Self-scan with berry-check (ship gate)
+        run: |
+          node dist/cli.js . --strict --format json > /tmp/berry-selfscan.json || true
+          node -e "
+            const r = require('/tmp/berry-selfscan.json');
+            console.log('verdict:', r.verdict, '| exit:', r.exitCode, '| blocking:', r.summary.blockingCount, '| unverified:', r.summary.unverifiedCount);
+            process.exit(r.exitCode === 0 ? 0 : 1);
+          "
+
       - name: Verify package contents
         run: npm pack --dry-run
 

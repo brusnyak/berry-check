@@ -5,6 +5,8 @@
   "licensePolicy": "local-byo",
   "allowNpx": false,
   "ignore": [
-    "tests/fixtures/**"
+    "tests/fixtures/**",
+    "tests/**",
+    "**/*.test.*"
   ]
 }

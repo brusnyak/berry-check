@@ -21,9 +21,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { runScan } from '../src/index.ts';
 import type { CliOptions, Finding } from '../src/types.ts';
+
+vi.mock('../src/adapters/bin-cache', () => ({
+  resolveCachedBinary: vi.fn(() => Promise.resolve(null)),
+}));
+
+const origFetch = globalThis.fetch;
+beforeEach(() => {
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+});
+afterEach(() => {
+  globalThis.fetch = origFetch;
+});
 
 const execFileAsync = promisify(execFile);
 const SHIPCHECK_DIR = '/Users/yegor/Developer/ShipCheck';

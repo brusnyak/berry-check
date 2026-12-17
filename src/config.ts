@@ -25,6 +25,8 @@ export const DEFAULT_IGNORE_DIRS = new Set([
   '.berrycheck',
   'target',
   'vendor',
+  'fixtures',
+  'test-results',
 ]);
 
 export const DEFAULT_CONFIG: BerryConfig = {

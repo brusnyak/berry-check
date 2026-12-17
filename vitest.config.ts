@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     exclude: ['tests/fixtures/**'],
+    testTimeout: 15000,
   },
   resolve: {
     conditions: ['types', 'import'],

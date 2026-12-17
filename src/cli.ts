@@ -22,6 +22,7 @@ import {
   runDoctor,
   runScan,
 } from './index.ts';
+import { refreshPins } from './adapters/pin-refresh.ts';
 import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
 
 dotenv.config({ quiet: true });
@@ -49,6 +50,8 @@ Options:
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
+  --offline                Never download missing binaries; fail closed on cache miss
+  --no-download            Do not fetch prebuilt binaries; use local PATH / npx fallbacks only
   --quiet                  Suppress output; rely on exit code
   --adapter <id>           Run only the named adapter (repeatable, e.g. --adapter npm-audit --adapter gitleaks)
   --category <name>        Run only the named category (repeatable, e.g. --category "Security & Secrets")
@@ -77,6 +80,9 @@ export function parseArgs(argv: string[]): CliOptions {
   let auditPackDir = '.berrycheck';
   let aiReview = false;
   let quiet = false;
+  let offline = false;
+  let noDownload = false;
+  let refreshPins = false;
   let adapters: string[] = [];
   let categories: string[] = [];
 
@@ -95,6 +101,9 @@ export function parseArgs(argv: string[]): CliOptions {
     auditPackDir,
     aiReview,
     quiet,
+    offline,
+    noDownload,
+    refreshPins,
     adapters,
     categories,
   });
@@ -156,6 +165,12 @@ export function parseArgs(argv: string[]): CliOptions {
       allowNpx = false;
     } else if (arg === '--oss-only') {
       ossOnly = true;
+    } else if (arg === '--offline') {
+      offline = true;
+    } else if (arg === '--no-download') {
+      noDownload = true;
+    } else if (arg === '--refresh-pins') {
+      refreshPins = true;
     } else if (arg === '--ai-review') {
       aiReview = true;
     } else if (arg === '--quiet') {
@@ -236,6 +251,12 @@ async function main(): Promise<void> {
     } else {
       console.log(formatAdapterCatalogPretty(policy));
     }
+    process.exit(0);
+  }
+
+  if (options.refreshPins) {
+    const { manifest } = await refreshPins({ fetchImpl: globalThis.fetch });
+    console.log(manifest);
     process.exit(0);
   }
 

@@ -108,6 +108,9 @@ export interface CliOptions {
   auditPackDir: string;
   aiReview: boolean;
   quiet: boolean;
+  offline?: boolean;
+  noDownload?: boolean;
+  refreshPins?: boolean;
   adapters?: string[];
   categories?: string[];
 }

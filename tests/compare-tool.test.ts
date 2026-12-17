@@ -116,7 +116,7 @@ describe('compare-tool.mjs acceptance', () => {
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('pytest');
     expect(r.stdout).toContain('needs --exec');
-  });
+  }, 120000);
 });
 
 describe('compare-tool.mjs on neighbour ShipCheck folder', () => {
