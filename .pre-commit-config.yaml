@@ -1,0 +1,10 @@
+repos:
+  - repo: local
+    hooks:
+      - id: berry-check-lint-test-build
+        name: lint + test + build (self-verify before commit)
+        entry: npm run lint && npm test && npm run build
+        language: system
+        stages: [commit]
+        pass_filenames: .
+        always_run: true
