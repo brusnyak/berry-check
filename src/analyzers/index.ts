@@ -63,6 +63,16 @@ export function runNativeAnalyzers(
     assessedCategories.add('Operations & Distribution');
   }
 
+  // CI cargo steps surface as assessed capabilities (not blocking findings).
+  if (graph.ci) {
+    if (graph.ci.cargoCheck || graph.ci.cargoClippy || graph.ci.cargoTest) {
+      assessedCategories.add('Reliability & Tests');
+    }
+    if (graph.ci.cargoCheck || graph.ci.cargoClippy || graph.ci.cargoTest || graph.ci.cargoBuild || graph.ci.cargoFmtCheck) {
+      assessedCategories.add('Operations & Distribution');
+    }
+  }
+
   const { unverifiedChecks, runtimeReminders } = collectBaselineUnverifiedChecks(graph, scope);
 
   return {

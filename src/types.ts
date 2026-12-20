@@ -40,11 +40,21 @@ export interface CapabilityGraph {
     pyprojectToml?: string;
     requirementsTxt?: string;
     goMod?: string;
+    cargoToml?: string;
+    cargoLock?: string;
     serverJson?: Record<string, unknown>;
     mcpJson?: Record<string, unknown>;
     envExample?: string;
   };
   hasContainersOrIaC?: boolean;
+  ci?: {
+    workflowFiles: string[];
+    cargoCheck?: boolean;
+    cargoClippy?: boolean;
+    cargoTest?: boolean;
+    cargoBuild?: boolean;
+    cargoFmtCheck?: boolean;
+  };
   allFiles: string[];
   targetFiles: string[];
   diffHunks: Map<string, string>;
@@ -88,6 +98,7 @@ export interface BerryConfig {
   timeouts?: Record<string, number>;
   adapters?: Record<string, boolean>;
   surfaces?: Partial<Record<SurfaceName, boolean>>;
+  languages?: string[];
   rules?: {
     disable?: string[];
   };
@@ -190,6 +201,14 @@ export interface ScanReport {
     languages: string[];
     frameworks: string[];
     packageManagers: string[];
+    ci?: {
+      workflowFiles: string[];
+      cargoCheck?: boolean;
+      cargoClippy?: boolean;
+      cargoTest?: boolean;
+      cargoBuild?: boolean;
+      cargoFmtCheck?: boolean;
+    };
     activeSurfaces: Record<SurfaceName, string[]>;
     filesScanned: number;
   };
@@ -241,3 +260,4 @@ export interface AdapterDescriptor {
     options: CliOptions
   ) => Promise<AdapterRunResult>;
 }
+

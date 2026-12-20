@@ -79,6 +79,19 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
   let filteredReminders = nativeRes.runtimeReminders;
   let filteredNativeAssessed = nativeRes.assessedCategories;
 
+  // Rust test evidence overlay: suppress the JS-centric ai-shipcheck
+  // "no-test-infrastructure" NO-GO when Rust tests exist
+  // (crates/*/tests/*.rs, *_test.rs, scripts/test.mjs invoking cargo test),
+  // which BerryCheck's JS analyzer would otherwise miss.
+  const hasRustTests = graph.allFiles.some((f) =>
+    /(^|\/)crates\/.*\/tests\/.*\.rs$|_test\.rs$|scripts\/test\.mjs$/i.test(f)
+  );
+  if (hasRustTests) {
+    filteredFindings = filteredFindings.filter(
+      (f) => !f.ruleId.endsWith('testing/no-test-infrastructure')
+    );
+  }
+
   if (options.adapters?.length || options.categories?.length) {
     const adapterSet = new Set(options.adapters ?? []);
     const categorySet = new Set(options.categories ?? []);
@@ -172,6 +185,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       languages: graph.languages,
       frameworks: graph.frameworks,
       packageManagers: graph.packageManagers,
+      ci: graph.ci ?? undefined,
       activeSurfaces,
       filesScanned: graph.targetFiles.length,
     },

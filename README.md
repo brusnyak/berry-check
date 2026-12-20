@@ -16,7 +16,7 @@ npx github:<your-org>/berry-check .
 npx berry-check .
 ```
 
-**Local-first · Stack-driven routing · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, AI & MCP**
+**Local-first · Stack-driven routing · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, Rust/Cargo, AI & MCP**
 
 ---
 
@@ -69,7 +69,7 @@ Existing scanners cover isolated slices: `ai-shipcheck` excels at JS/TS rules, `
 
 BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer**:
 
-1. **Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, containers/IaC, and imports across TypeScript, JavaScript, Python, Go, SQL, and MCP configs.
+**1. Detects an Evidence-Driven Capability Graph**: Inspects manifests, lockfiles, SQL migrations, containers/IaC, and imports across TypeScript, JavaScript, Python, Go, Rust/Cargo, SQL, and MCP configs.
 2. **Deterministic Stack-Driven Tool Selection**: Automatically picks the right tools for your project (`ai-shipcheck`, `tsc`, `npm-audit`, `pnpm-audit`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `gitleaks`, `opengrep`, `osv-scanner`, `trivy`, `mcp-scan`, plus `--exec` for `pytest`, `promptfoo`, `garak`, local-BYO `semgrep`/`bearer`, and the zero-binary `osv-native` OSV.dev lockfile scanner) via `execFile` with strict timeouts—without nagging about unrelated languages or redundant scanners.
 3. **Honest Category Scoring**: Categories with zero executed checks are reported as `not assessed` (never faked as `100 clean`), missing stack-relevant tools appear in `unverifiedChecks`, and non-static production checks appear as non-blocking `runtimeReminders`.
 4. **Adds Native Business, AI, Auth & MCP Readiness**: Catches Stripe raw-body middleware ordering bugs, missing webhook idempotency & subscription cancellation handlers, client-trusted pricing, weak JWT fallbacks, wildcard CORS with credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.

@@ -192,6 +192,8 @@ export async function buildCapabilityGraph(
   const pyprojectToml = safeReadText(path.join(rootDir, 'pyproject.toml')) ?? undefined;
   const requirementsTxt = safeReadText(path.join(rootDir, 'requirements.txt')) ?? undefined;
   const goMod = safeReadText(path.join(rootDir, 'go.mod')) ?? undefined;
+  const cargoToml = safeReadText(path.join(rootDir, 'Cargo.toml')) ?? undefined;
+  const cargoLock = safeReadText(path.join(rootDir, 'Cargo.lock')) ?? undefined;
   const serverJson = safeReadJson(path.join(rootDir, 'server.json'));
   const mcpJson =
     safeReadJson(path.join(rootDir, '.mcp.json')) ??
@@ -209,6 +211,7 @@ export async function buildCapabilityGraph(
     if (file.endsWith('.go')) languages.add('go');
     if (file.endsWith('.sql')) languages.add('sql');
     if (file.endsWith('.sh')) languages.add('shell');
+    if (file.endsWith('.rs')) languages.add('rust');
   }
 
   if (allFiles.includes('package-lock.json')) packageManagers.add('npm');
@@ -218,6 +221,7 @@ export async function buildCapabilityGraph(
   if (allFiles.includes('uv.lock') || pyprojectToml || requirementsTxt) packageManagers.add('uv/pip');
   if (allFiles.includes('poetry.lock')) packageManagers.add('poetry');
   if (goMod || allFiles.includes('go.sum')) packageManagers.add('go');
+  if (allFiles.includes('Cargo.toml') || allFiles.includes('Cargo.lock')) packageManagers.add('cargo');
 
   const hasContainersOrIaC = allFiles.some((f) =>
     /(^|\/)(Dockerfile(\.[^/]+)?|(docker-)?compose\.ya?ml|Chart\.yaml)$|\.tf$/i.test(f)
@@ -284,6 +288,54 @@ export async function buildCapabilityGraph(
   for (const dep of ['@modelcontextprotocol/sdk', 'fastmcp', 'mcp']) {
     if (depNames.includes(dep) || pyManifestText.includes(dep)) {
       surfaces.mcp.evidence.push(`dependency:${dep}`);
+    }
+  }
+
+  // Rust MCP / agent server source files and axum/tokio daemon patterns.
+  const rustMcpFiles = allFiles.filter(
+    (f) => f.endsWith('.rs') && /(^|\/)(mcp|tools|hooks|providers|server|daemon)\.rs$/i.test(f)
+  );
+  for (const rel of rustMcpFiles) {
+    if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`code:${rel}`);
+  }
+  const rustCode = allFiles.filter((f) => f.endsWith('.rs'));
+  for (const rel of rustCode) {
+    const raw = safeReadText(path.join(rootDir, rel));
+    if (!raw) continue;
+    if (
+      /use\s+(?:axum|tokio|tower_http|tokio_stream)\b|mod\s+(mcp|tools|hooks|providers)\s*{/i.test(raw)
+    ) {
+      if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`code:${rel}`);
+    }
+  }
+
+  // Rust AI / LLM usage (agent harnesses calling Gemini/OpenAI/Anthropic, boa_engine, reqwest chat).
+  for (const rel of rustCode) {
+    const raw = safeReadText(path.join(rootDir, rel));
+    if (!raw) continue;
+    if (
+      /(gemini|openai|anthropic|claude|chat\.completions|generate_content|run_provider_turn|run_gemini|boa_engine|reqwest)/i.test(raw)
+    ) {
+      if (surfaces.aiLlm.evidence.length < 5) surfaces.aiLlm.evidence.push(`code:${rel}`);
+    }
+  }
+
+  // CI workflow parsing: detect cargo check / clippy / test / build / fmt --check steps.
+  const workflowFiles: string[] = allFiles.filter((f) =>
+    /^\.github\/workflows\/.*\.(ya?ml)$/i.test(f)
+  );
+  const ci: CapabilityGraph['ci'] = { workflowFiles };
+  for (const wf of workflowFiles) {
+    const raw = safeReadText(path.join(rootDir, wf));
+    if (!raw) continue;
+    const lines = raw.split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (/cargo\s+check\b/i.test(trimmed)) ci.cargoCheck = true;
+      if (/cargo\s+clippy\b/i.test(trimmed)) ci.cargoClippy = true;
+      if (/cargo\s+test\b/i.test(trimmed)) ci.cargoTest = true;
+      if (/cargo\s+build\b/i.test(trimmed)) ci.cargoBuild = true;
+      if (/cargo\s+fmt\s+--check\b/i.test(trimmed)) ci.cargoFmtCheck = true;
     }
   }
 
@@ -390,18 +442,29 @@ export async function buildCapabilityGraph(
     }
   }
 
+  // Explicit language override from config: force-declare languages so polyglot
+  // repos with a package.json preview wrapper aren't misclassified as JS-only.
+  if (Array.isArray(config.languages) && config.languages.length > 0) {
+    for (const lang of config.languages) {
+      languages.add(String(lang).toLowerCase());
+    }
+  }
+
   return {
     rootDir,
     isGitRepo,
     languages: Array.from(languages).sort(),
     frameworks: Array.from(frameworks).sort(),
     packageManagers: Array.from(packageManagers).sort(),
+    ci,
     surfaces,
     manifests: {
       packageJson,
       pyprojectToml,
       requirementsTxt,
       goMod,
+      cargoToml,
+      cargoLock,
       serverJson,
       mcpJson,
       envExample,

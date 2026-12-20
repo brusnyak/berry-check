@@ -105,7 +105,7 @@ export function analyzeMcpSurface(graph: CapabilityGraph): Finding[] {
   }
 
   // 2. Stdio stdout pollution & unauthenticated 0.0.0.0 binding
-  const codeFiles = graph.targetFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py)$/i.test(f));
+  const codeFiles = graph.targetFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|rs)$/i.test(f));
   for (const rel of codeFiles) {
     const content = safeReadText(path.join(graph.rootDir, rel));
     if (!content) continue;
