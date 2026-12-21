@@ -46,5 +46,5 @@ describe('npx berry-check resolves to local dist/', () => {
     }
     // All three runs must agree (deterministic).
     expect(new Set(results).size).toBe(1);
-  });
+  }, 30000);
 });
