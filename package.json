@@ -32,10 +32,12 @@
   ],
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && esbuild src/cli.ts --bundle --platform=node --format=esm --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js && esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\"",
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && esbuild src/cli.ts --bundle --platform=node --format=esm --packages=external --banner:js=\"#!/usr/bin/env node\" --outfile=dist/cli.js && esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/index.js && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/cli.js', 0o755))\" && npm run postinstall",
     "prepare": "npm run build",
+    "postinstall": "ln -sf ../../dist/cli.js node_modules/.bin/berry-check 2>/dev/null || true",
     "prepublishOnly": "npm run lint && npm test && npm run build",
     "start": "node dist/cli.js",
+    "local": "node dist/cli.js .",
     "clean": "rm -rf dist .berrycheck",
     "lint": "tsc --noEmit",
     "test": "vitest run",
