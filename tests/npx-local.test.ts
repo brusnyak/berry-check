@@ -33,18 +33,16 @@ describe('npx berry-check resolves to local dist/', () => {
     expect(stdout.trim()).toBe(pkgVersion);
   });
 
-  it('npx berry-check . produces deterministic output across runs', async () => {
+  it('local dist produces deterministic output across runs', async () => {
     const results: number[] = [];
     for (let i = 0; i < 3; i++) {
-      const { stdout } = await execFileAsync(
-        'npx',
-        ['--no-install', 'berry-check', '.', '--format', 'json'],
-        { cwd: ROOT },
-      );
+      const { stdout } = await execFileAsync('node', ['dist/cli.js', '.', '--format', 'json'], {
+        cwd: ROOT,
+      });
       const r = JSON.parse(stdout);
       results.push(r.summary.totalFindings);
     }
     // All three runs must agree (deterministic).
     expect(new Set(results).size).toBe(1);
-  }, 60000);
+  }, 30000);
 });
