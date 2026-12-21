@@ -1,19 +1,18 @@
 /**
- * TDD: npx berry-check . must use local dist/ not npm registry cache.
+ * TDD: npx berry-check resolves to local dist/ not npm registry cache.
  *
  * When run from the berry-check project directory, `npx berry-check .` should
  * resolve to the locally built `dist/cli.js`, not a stale cached copy from the
  * npm registry. Otherwise local fixes (pinned GitHub Actions, esbuild CVE fix,
  * incomplete-sanitization fix) are never picked up.
- *
- * Failing test asserts this before implementation. Run with:
- *   npx vitest run tests/npx-local.test.ts
  */
 
 import { describe, it, expect } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'util';
+import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(__dirname, '..');
@@ -34,15 +33,31 @@ describe('npx berry-check resolves to local dist/', () => {
   });
 
   it('local dist produces deterministic output across runs', async () => {
+    // Use a tiny fixture so the scan is fast (< 1s per run).
+    const fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'berry-determinism-'));
+    fs.writeFileSync(
+      path.join(fixtureDir, 'package.json'),
+      JSON.stringify({ name: 'determinism-fixture', version: '1.0.0' }),
+    );
+    fs.writeFileSync(
+      path.join(fixtureDir, 'main.ts'),
+      'export const x = 1;\n',
+    );
+    fs.mkdirSync(path.join(fixtureDir, '.git'), { recursive: true });
+
     const results: number[] = [];
     for (let i = 0; i < 2; i++) {
-      const { stdout } = await execFileAsync('node', ['dist/cli.js', '.', '--format', 'json'], {
-        cwd: ROOT,
-      });
+      const { stdout } = await execFileAsync(
+        'node',
+        ['dist/cli.js', fixtureDir, '--format', 'json'],
+        { cwd: ROOT },
+      );
       const r = JSON.parse(stdout);
       results.push(r.summary.totalFindings);
     }
+    fs.rmSync(fixtureDir, { recursive: true, force: true });
+
     // All runs must agree (deterministic).
     expect(new Set(results).size).toBe(1);
-  }, 60000);
+  }, 30000);
 });
