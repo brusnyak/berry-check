@@ -40,7 +40,7 @@ jobs:
 
       - name: Self-scan with berry-check (ship gate)
         run: |
-**Local-first · Zero-config `npx` · Stack-driven routing · Safe static default (`--exec` opt-in) · JS/TS, Python, Go, Rust/Cargo, AI & MCP**
+          node dist/cli.js . --fail-on high --format json > /tmp/berry-selfscan.json || true
           node -e "
             const r = require('/tmp/berry-selfscan.json');
             console.log('verdict:', r.verdict, '| exit:', r.exitCode, '| blocking:', r.summary.blockingCount, '| warnings:', r.summary.warningCount, '| unverified:', r.summary.unverifiedCount);
