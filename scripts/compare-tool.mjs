@@ -568,7 +568,7 @@ function isApplicable(spec, rootDir) {
     const ms = markers[lang] ?? [];
     for (const m of ms) {
       if (m.includes('*')) {
-        const prefix = m.replace('*', '');
+        const prefix = m.replace(/\*/g, '');
         if (entries.some((e) => e.startsWith(prefix) && e.endsWith('.py'))) return true;
       } else if (entries.includes(m)) {
         return true;
