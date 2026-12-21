@@ -1,7 +1,7 @@
 {
   "name": "berry-check",
   "private": false,
-  "version": "0.1.5",
+  "version": "0.2.0",
   "description": "Multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI",
   "license": "Apache-2.0",
   "type": "module",
