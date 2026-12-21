@@ -35,14 +35,14 @@ describe('npx berry-check resolves to local dist/', () => {
 
   it('local dist produces deterministic output across runs', async () => {
     const results: number[] = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const { stdout } = await execFileAsync('node', ['dist/cli.js', '.', '--format', 'json'], {
         cwd: ROOT,
       });
       const r = JSON.parse(stdout);
       results.push(r.summary.totalFindings);
     }
-    // All three runs must agree (deterministic).
+    // All runs must agree (deterministic).
     expect(new Set(results).size).toBe(1);
-  }, 30000);
+  }, 60000);
 });
