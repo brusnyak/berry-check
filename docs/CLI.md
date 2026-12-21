@@ -31,8 +31,10 @@ Writes a starter `.berrycheck.json` configuration file.
 | `--adapter <id>` | all matching | Run only the named adapter(s) (repeatable) |
 | `--category <name>` | all matching | Filter execution & scoring to specific category name(s) (repeatable) |
 | `--strict` | off | Force exit code `1` on `CONDITIONAL GO` (warnings or `unverifiedChecks`) |
-| `--exec` | off | Allow code-executing / network-probing adapters (`pytest`, `promptfoo`) |
-| `--allow-npx` | off | Auto-run missing JS/Python/MCP adapters via `npx` / `uvx` |
+| `--exec` | off | Allow code-executing / network-probing adapters (`pytest`, `promptfoo`, `garak`) |
+| `--allow-npx` | on | Auto-run missing adapters via `npx` / `uvx` / `pipx` / `go run` (disable with `--no-allow-npx`) |
+| `--offline` | off | Never download missing binaries; fail closed on cache miss |
+| `--no-download` | off | Do not fetch prebuilt binaries; use local `PATH` / `npx` fallbacks only |
 | `--oss-only` | off | Exclude source-available adapters (`Semgrep Rules v1.0`, `Bearer ELv2`) |
 | `--audit-pack [dir]` | `.berrycheck` | Write bounded offline `audit-pack.json` and `audit-pack.md` |
 | `--ai-review` | off | Send bounded audit pack to Gemini (`GEMINI_API_KEY` required, `store: false`) |
@@ -46,7 +48,7 @@ Writes a starter `.berrycheck.json` configuration file.
   "failOn": "high",
   "strict": false,
   "licensePolicy": "local-byo",
-  "allowNpx": false,
+  "allowNpx": true,
   "ignore": ["fixtures/**", "**/*.test.*"],
   "adapters": {
     "ai-shipcheck": true,

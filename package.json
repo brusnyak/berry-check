@@ -4,6 +4,14 @@
   "version": "0.2.0",
   "description": "Multi-language code governance, AI/MCP safety, and business readiness ship-gate CLI",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/brusnyak/berry-check#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brusnyak/berry-check.git"
+  },
+  "bugs": {
+    "url": "https://github.com/brusnyak/berry-check/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=20.0.0"
@@ -23,6 +31,7 @@
     "security",
     "static-analysis",
     "ship-gate",
+    "ci-cd",
     "llm-security",
     "mcp",
     "stripe",

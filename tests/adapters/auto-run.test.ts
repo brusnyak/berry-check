@@ -524,4 +524,27 @@ describe('auto-run coverage across all 19 integrated adapters', () => {
     expect(promptfoo?.ran).toBe(false);
     expect(promptfoo?.skippedReason).toContain('--exec');
   });
+
+  it('honors --no-allow-npx even when config.allowNpx is true', async () => {
+    mockLocalBins.add('npx');
+    mockLocalBins.add('go');
+
+    const graph = makeGraph({
+      allFiles: ['src/cli.ts', 'tsconfig.json', 'package.json'],
+      targetFiles: ['src/cli.ts'],
+    });
+
+    const result = await runExternalAdapters(
+      graph,
+      makeConfig({ allowNpx: true }),
+      makeOptions({ allowNpx: false })
+    );
+
+    const tsc = statusFor(result, 'tsc');
+    const gitleaks = statusFor(result, 'gitleaks');
+    expect(tsc?.ran).toBe(false);
+    expect(tsc?.skippedReason).toContain('--no-allow-npx');
+    expect(gitleaks?.ran).toBe(false);
+    expect(gitleaks?.skippedReason).toContain('--no-allow-npx');
+  });
 });

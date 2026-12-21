@@ -135,7 +135,8 @@ async function resolveAdapterExec(
   config: BerryConfig,
   options: CliOptions
 ): Promise<{ resolved: ResolvedBinary | null; allowFallback: boolean }> {
-  const allowFallback = Boolean(options.allowNpx || config.allowNpx);
+  const allowFallback =
+    options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
   const meta = getCatalogMeta(adapter);
 
   const normalize = (raw: string | ResolvedBinary): ResolvedBinary =>
@@ -162,7 +163,7 @@ async function resolveAdapterExec(
 
   // Tier 3: npx / uvx / pipx / go run fallback.
   const fallback = resolveBinary(adapter.binary, graph.rootDir, {
-    allowFallback: true,
+    allowFallback,
     npxCommand: meta.npxCommand,
     fallbackCommands: meta.fallbackCommands,
   }) as ResolvedBinary | string | null;
@@ -1189,13 +1190,18 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             if (isPathIgnored(relPath, config.ignore)) continue;
             const line = r.start?.line ?? 1;
             const checkId = r.check_id ?? 'opengrep-rule';
+            const rawTail = checkId.split('.').slice(-1)[0] ?? checkId;
+            const humanTitle = rawTail
+              .replace(/[-_]+/g, ' ')
+              .replace(/\b\w/g, (ch) => ch.toUpperCase());
+            const messageText = (r.extra?.message ?? 'Opengrep SAST finding.').trim();
             const cweRaw = r.extra?.metadata?.cwe;
             const cwe = Array.isArray(cweRaw) ? cweRaw[0] : cweRaw;
             findings.push({
               id: `OG-${checkId}-${relPath}:${line}`,
               ruleId: `opengrep:${checkId}`,
-              title: checkId.split('.').slice(-2).join('.'),
-              description: r.extra?.message ?? 'Opengrep SAST finding.',
+              title: humanTitle,
+              description: messageText,
               category: standardizeCategory('', checkId),
               severity: mapSemgrepSeverity(r.extra?.severity),
               confidence: 0.9,
@@ -1206,7 +1212,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               findingClass: cwe ? String(cwe).split(':')[0].toLowerCase() : `sast:${checkId}`,
               dedupKey: '',
               detectedBy: ['opengrep'],
-              remediation: r.extra?.message ?? 'Review Opengrep rule guidance and remediate.',
+              remediation: messageText,
             });
           }
         } catch {

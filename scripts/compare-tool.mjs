@@ -31,7 +31,7 @@ const BERRY_CLI = path.resolve(REPO_ROOT, 'dist', 'cli.js');
 const PRECISION_THRESHOLD = Number(process.env.BERRY_PRECISION_THRESHOLD ?? 1.0);
 const RECALL_THRESHOLD = Number(process.env.BERRY_RECALL_THRESHOLD ?? 0.8);
 
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 
 function lineBucket(line) {
   return Math.floor(Math.max(1, line) / 3);
@@ -568,7 +568,7 @@ function isApplicable(spec, rootDir) {
     const ms = markers[lang] ?? [];
     for (const m of ms) {
       if (m.includes('*')) {
-        const prefix = m.replace(/\*/g, '');
+        const prefix = m.replaceAll('*', '');
         if (entries.some((e) => e.startsWith(prefix) && e.endsWith('.py'))) return true;
       } else if (entries.includes(m)) {
         return true;

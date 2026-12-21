@@ -34,7 +34,7 @@ export const DEFAULT_CONFIG: BerryConfig = {
   failOn: 'high',
   strict: false,
   licensePolicy: 'local-byo',
-  allowNpx: false,
+  allowNpx: true,
   ignore: [],
   timeouts: {},
   adapters: {},
@@ -97,7 +97,7 @@ export function initConfigFile(rootDir: string): { path: string; created: boolea
     failOn: 'high',
     strict: false,
     licensePolicy: 'local-byo',
-    allowNpx: false,
+    allowNpx: true,
     ignore: ['fixtures/**', '**/*.test.*'],
     adapters: {
       'ai-shipcheck': true,

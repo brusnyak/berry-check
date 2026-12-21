@@ -7,6 +7,7 @@
  */
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -112,10 +113,19 @@ describe('compare-tool.mjs acceptance', () => {
 
   it('honors --exec gating (pytest skipped without --exec)', async () => {
     const pythonFixture = path.resolve(REPO_ROOT, 'tests', 'fixtures', 'python-mcp-ai');
-    const r = await runCompareTool([pythonFixture]);
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain('pytest');
-    expect(r.stdout).toContain('needs --exec');
+    const shimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'compare-pytest-shim-'));
+    try {
+      const pytestBin = path.join(shimDir, 'pytest');
+      fs.writeFileSync(pytestBin, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const r = await runCompareTool([pythonFixture], {
+        PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
+      });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain('pytest');
+      expect(r.stdout).toContain('needs --exec');
+    } finally {
+      fs.rmSync(shimDir, { recursive: true, force: true });
+    }
   }, 120000);
 });
 
