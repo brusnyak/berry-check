@@ -4,7 +4,8 @@
  */
 
 import path from 'node:path';
-import { safeReadText } from '../context.ts';
+import { getOrBuildJsGraph } from '../ast/jsGraph.ts';
+import { readCachedText } from '../context.ts';
 import type { CapabilityGraph, Finding } from '../types.ts';
 
 function findLineNumber(content: string, regex: RegExp): number {
@@ -24,7 +25,7 @@ function hasSignatureVerification(content: string): boolean {
 function hasDelegatedVerifiedHandler(
   relFile: string,
   content: string,
-  rootDir: string,
+  graph: CapabilityGraph,
   verifiedFiles: Map<string, boolean>
 ): boolean {
   const importRe = /import\s+(?:\{([^}]+)\}|([A-Za-z_$][\w$]*))\s+from\s+['"](\.[^'"]+)['"]/g;
@@ -54,7 +55,7 @@ function hasDelegatedVerifiedHandler(
         targetVerified = Boolean(verifiedFiles.get(cand));
         if (targetVerified) break;
       } else {
-        const text = safeReadText(path.join(rootDir, cand));
+        const text = readCachedText(graph, cand);
         if (text !== null) {
           const ok = hasSignatureVerification(text);
           verifiedFiles.set(cand, ok);
@@ -79,6 +80,7 @@ function hasDelegatedVerifiedHandler(
 export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
   if (!graph.surfaces.billing.active) return [];
   const findings: Finding[] = [];
+  const jsGraph = getOrBuildJsGraph(graph);
 
   const codeFiles = graph.targetFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|go)$/i.test(f));
   const allCodeFiles = graph.allFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py|go|sql)$/i.test(f));
@@ -90,7 +92,7 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
   let hasSubscriptionLifecycle = false;
 
   for (const rel of allCodeFiles) {
-    const content = safeReadText(path.join(graph.rootDir, rel));
+    const content = readCachedText(graph, rel);
     if (!content) continue;
     verifiedFiles.set(rel.replace(/\\/g, '/'), hasSignatureVerification(content));
 
@@ -108,40 +110,48 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
     }
   }
 
+  const emittedRawBodyKeys = new Set<string>();
+
   for (const { file, content } of webhookFiles) {
+    const normFile = file.replace(/\\/g, '/');
     const isTarget = codeFiles.includes(file) || graph.targetFiles.length === graph.allFiles.length;
-    if (!isTarget) continue;
+    const mod = jsGraph.modules.get(normFile);
+    const mounts = jsGraph.routerMounts.get(normFile) ?? [];
 
     // 1. Missing signature verification
-    const hasSigVerify =
-      hasSignatureVerification(content) ||
-      hasDelegatedVerifiedHandler(file, content, graph.rootDir, verifiedFiles);
-    if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
-      const line = findLineNumber(content, /app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post|post\(/i);
-      findings.push({
-        id: `BILL-001-${file}:${line}`,
-        ruleId: 'berry:billing-unsigned-webhook',
-        title: 'Billing webhook handler lacks cryptographic signature verification',
-        description: `Webhook handler in ${file} processes billing events without verifying the provider signature (e.g. stripe.webhooks.constructEvent).`,
-        category: 'Billing & Revenue Integrity',
-        severity: 'critical',
-        confidence: 0.92,
-        path: file,
-        line,
-        findingClass: 'billing-unsigned-webhook',
-        dedupKey: '',
-        detectedBy: ['berry-check'],
-        remediation: 'Verify the raw request body against the provider signature header (Stripe-Signature) before parsing or trusting event data.',
-        surface: 'billing',
-      });
+    if (isTarget) {
+      const hasSigVerify =
+        hasSignatureVerification(content) ||
+        hasDelegatedVerifiedHandler(file, content, graph, verifiedFiles);
+      if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
+        const line = findLineNumber(content, /app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post|post\(/i);
+        findings.push({
+          id: `BILL-001-${file}:${line}`,
+          ruleId: 'berry:billing-unsigned-webhook',
+          title: 'Billing webhook handler lacks cryptographic signature verification',
+          description: `Webhook handler in ${file} processes billing events without verifying the provider signature (e.g. stripe.webhooks.constructEvent).`,
+          category: 'Billing & Revenue Integrity',
+          severity: 'critical',
+          confidence: 0.92,
+          path: file,
+          line,
+          findingClass: 'billing-unsigned-webhook',
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: 'Verify the raw request body against the provider signature header (Stripe-Signature) before parsing or trusting event data.',
+          surface: 'billing',
+        });
+      }
     }
 
-    // 2. Express/Fastify JSON body parser ordering hazard
-    if (/express\.json\s*\(|bodyParser\.json\s*\(/i.test(content) && /constructEvent/i.test(content)) {
+    // 2a. Single-file Express/Fastify JSON body parser ordering hazard
+    if (isTarget && /express\.json\s*\(|bodyParser\.json\s*\(/i.test(content) && /constructEvent/i.test(content)) {
       const jsonLine = findLineNumber(content, /express\.json\s*\(|bodyParser\.json\s*\(/i);
       const webhookLine = findLineNumber(content, /constructEvent/i);
       const usesRawOrVerify = /express\.raw|verify\s*:|rawBody/i.test(content);
       if (jsonLine < webhookLine && !usesRawOrVerify) {
+        const key = `${file}:${jsonLine}`;
+        emittedRawBodyKeys.add(key);
         findings.push({
           id: `BILL-002-${file}:${jsonLine}`,
           ruleId: 'berry:billing-rawbody-order',
@@ -156,6 +166,44 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
           dedupKey: '',
           detectedBy: ['berry-check'],
           remediation: 'Mount express.raw({ type: "application/json" }) on the webhook route before global express.json(), or capture rawBody in express.json({ verify }).',
+          surface: 'billing',
+        });
+      }
+    }
+
+    // 2b. Cross-file AST mount ordering (e.g. server.ts mounts webhook router after app.use(express.json()))
+    if (mod?.usesConstructEvent) {
+      for (const mount of mounts) {
+        if (!mount.precedesJsonWithoutVerify) continue;
+        const parentIsTarget =
+          isTarget ||
+          codeFiles.includes(mount.parentFile) ||
+          graph.targetFiles.length === graph.allFiles.length;
+        if (!parentIsTarget) continue;
+        const key = `${mount.parentFile}:${mount.event.line}`;
+        if (emittedRawBodyKeys.has(key)) continue;
+        emittedRawBodyKeys.add(key);
+        const constructLine = mod.constructEventLines[0] ?? 1;
+        findings.push({
+          id: `BILL-002-XFILE-${mount.parentFile}:${mount.event.line}`,
+          ruleId: 'berry:billing-rawbody-order',
+          title: 'Global JSON parser mounted before cross-file Stripe webhook router',
+          description: `${mount.parentFile}:${mount.event.line} mounts ${file} after express.json() without verify/rawBody preservation before constructEvent() runs in ${file}:${constructLine}.`,
+          category: 'Billing & Revenue Integrity',
+          severity: 'high',
+          confidence: 0.92,
+          path: mount.parentFile,
+          line: mount.event.line,
+          findingClass: 'billing-rawbody-order',
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: `Mount express.raw({ type: "application/json" }) on ${mount.event.pathPrefix ?? 'the webhook route'} in ${mount.parentFile} before app.use(express.json()), or capture req.rawBody via verify.`,
+          exactFix: `Move \`app.use(${mount.event.pathPrefix ? `'${mount.event.pathPrefix}', ` : ''}express.raw({ type: 'application/json' }), webhookRouter)\` above \`app.use(express.json())\` in ${mount.parentFile}.`,
+          evidenceChain: [
+            `${mount.parentFile}: app.use(express.json()) registered without verify callback`,
+            `${mount.parentFile}:${mount.event.line} mounts ${file}${mount.event.pathPrefix ? ` at "${mount.event.pathPrefix}"` : ''}`,
+            `${file}:${constructLine} calls constructEvent() expecting unparsed raw body`,
+          ],
           surface: 'billing',
         });
       }
@@ -204,12 +252,43 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
     });
   }
 
-  // 5. Client-trusting pricing or credit grants
+  // 5. Client-trusting pricing or credit grants (AST destructuring/aliasing + direct inline)
   for (const rel of codeFiles) {
-    const content = safeReadText(path.join(graph.rootDir, rel));
+    const normRel = rel.replace(/\\/g, '/');
+    const astBillingLines = new Set<number>();
+    const mod = jsGraph.modules.get(normRel);
+    if (mod) {
+      for (const hit of mod.taintHits) {
+        if (hit.rule !== 'billing-price') continue;
+        astBillingLines.add(hit.line);
+        findings.push({
+          id: `BILL-005-AST-${rel}:${hit.line}`,
+          ruleId: 'berry:billing-client-trusted-price',
+          title: 'Client-supplied price, amount, or credit value flows into billing/charge call',
+          description:
+            hit.detail ??
+            `Server code at ${rel}:${hit.line} passes destructured/aliased client request pricing directly into a billing call.`,
+          category: 'Billing & Revenue Integrity',
+          severity: 'critical',
+          confidence: 0.94,
+          path: rel,
+          line: hit.line,
+          snippet: hit.snippet,
+          findingClass: 'billing-client-trusted-price',
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: 'Look up canonical prices, plans, and credit amounts from a server-side allowlist or Stripe Price ID mapping—never trust client payloads.',
+          evidenceChain: hit.evidenceChain,
+          surface: 'billing',
+        });
+      }
+    }
+
+    const content = readCachedText(graph, rel);
     if (!content) continue;
     const lines = content.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
+      if (astBillingLines.has(i + 1)) continue;
       const lineTxt = lines[i];
       if (
         /(?:unit_amount|amount|price|credits|plan|tier)\s*:\s*(?:req\.body|body|payload|input)\.(?:unit_amount|amount|price|credits|plan|tier)/i.test(

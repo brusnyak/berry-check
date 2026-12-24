@@ -117,6 +117,10 @@ describe('Clean Service fixture strict gate verification', () => {
         if (outPath) require('node:fs').writeFileSync(outPath, '[]');
         process.exit(0);
       `,
+      opengrep: `
+        console.log(JSON.stringify({ results: [] }));
+        process.exit(0);
+      `,
     });
     process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
 

@@ -1,46 +1,25 @@
 # berry-check — Next Steps
 
-## [DONE] All items complete
+## [DONE] Phases 1–4 Reliability, Scale, Accuracy & Agent Workflow Upgrade
 
-### 1. README stale — doesn't mention Rust/Cargo/MCP detection
-**Resolved:** Added "Rust/Cargo" to README stack line and capability graph description. Validated `npx berry-check nina-2.0-` → `languages: [..., "rust"]`, `packageManagers: [..., "cargo"]`, `ci.cargoTest: true`, mcp surface active.
+### Phase 1: Noise Reduction, License Compliance & Hygiene [DONE]
+- Bundled Apache-2.0 Opengrep security taint pack (`rules/taint-security.yml`).
+- OSV dev-dependency filtering (`--include-dev` opt-in), cross-adapter ignore propagation, inline `berry-ignore` + `.berrycheck-baseline.json` (`--baseline` / `--write-baseline`), and binary cache `.lock` concurrency safety (`src/adapters/bin-cache.ts`).
 
-### 2. AGENTS.md stale — references reverted `--dev`/`--brief`/`cache-prompts`
-**Resolved:** AGENTS.md command table matches reverted CLI (`scan/doctor/init/explain/rules/adapters/help/version`).
+### Phase 2: AST Cross-File Engine & OSS-Safe Adapters [DONE]
+- Wired `oxc-parser` cross-file AST engine (`src/ast/jsGraph.ts`) into `billing.ts`, `aiLlm.ts`, `agentSecurity.ts`, and `auth.ts` for router mount ordering, parent-router rate-limiter tracking, 1-hop SSRF tracing, MCP tool poisoning, and false-positive elimination (`regex.exec`, separated CORS).
+- Added offline-first `agents-shipgate` (`Apache-2.0`) and `cargo-audit` (`MIT OR Apache-2.0`) adapters (21 integrated adapters total).
 
-### 3. Cross-project validation gap — only 3 projects tested
-**Resolved:** Validated Python project `bp-review` → `languages: [..., "python", ...]`, `packageManagers: ["uv/pip"]`. Total: TS (berry-check), Rust/axum/MCP (nina-2.0-), Go (Mole), Python (bp-review).
+### Phase 3: Monorepo Scale & Diff Blast Radius [DONE]
+- Replaced `MAX_FILES = 5000` and `.slice(0, 250|300)` caps with git-native `git ls-files -z` discovery, 64MB memory-bounded `readCachedText`, monorepo workspace aggregation (`package.json#workspaces`, `pnpm-workspace.yaml`, `Cargo.toml`, `go.work`), and 1-hop forward/reverse-import `--diff` blast radius.
+- Verified with 12,000+ file git monorepo benchmark (`tests/scale-benchmark.test.ts`).
 
-### 4. False-positive check — clean Python/JS project
-**Resolved:** `npx berry-check .` on berry-check itself → CONDITIONAL GO exit 0, blocking 0, `clean` categories across the board.
+### Phase 4: Agent Workflow, Fast Checks & Honest Plan Contract [DONE]
+- Added `--format agent` compact JSON + root-cause grouping (`src/reporters.ts`).
+- Added sub-second `check-files <paths...>` subcommand and `berrycheck_check_files` MCP tool (`src/index.ts`, `src/mcpServer.ts`, `src/cli.ts`).
+- Upgraded `verifyPlanContract` with honest `verificationStrength` (`ast-proven`, `taint`, `heuristic`, `unverified`) based on executed adapters (`src/plan.ts`).
+- Added idempotent `init --agent claude|cursor|codex|all --hooks --ci --mcp` generators (`src/workflowInit.ts`) emitting SHA-pinned CI workflows.
 
-### 5. Verify full CI self-scan passes and package contents are correct
-**Resolved:** `self-scan` exit 0 (`--fail-on high`), blocking 0. `npm pack --dry-run` includes dist/, docs/, README.md, LICENSE.
+## Release / Verification Baseline
 
-### 6. Fix incomplete-sanitization false positive
-**Resolved:** `scripts/compare-tool.mjs` `m.replace('*', '')` → `m.replace(/\*/g, '')`. Findings down from 9 to 6, all remaining are acceptable CLI findings.
-
-### 7. npx determinism fix — `npx berry-check .` uses local dist/
-**Resolved:** Added `postinstall` creating `node_modules/.bin/berry-check → dist/cli.js` symlink. Plain `npx berry-check .` returns 6 findings deterministically across 3 runs. Stale registry cache (9→4→3 variance) eliminated.
-
-### 8. Release — version bump + publish to npm
-**Resolved:** Bumped `package.json` version to `0.2.0`. Commit, tag `v0.2.0`, push to trigger GitHub Actions CI/CD publish workflow. Local fixes (pinned GitHub Actions SHAs, esbuild CVE fix, incomplete-sanitization fix) now published.
-
-## Release process for future changes
-
-1. Make code change
-2. Update `NEXT_STEPS.md` with [DONE]/[PENDING]
-3. Bump `package.json` version (semver)
-4. `npm run lint && npm test && npm run build`
-5. `npx berry-check .` — confirm deterministic output across 3 runs
-6. `git commit -m "..."`
-7. `git tag v<version> && git push origin v<version>` (triggers CI/CD publish)
-8. Update `docs/SESSION-ANALYSIS.md` with session decisions and root causes
-
-## Working system
-
-- **AGENTS.md:** ~4KB master prompt — role, core directive loop, tool constraints, safety gates, state continuity
-- **scripts/keep-going.mjs:** Reads NEXT_STEPS.md, runs lint→test→build verification battery
-- **.pre-commit-config.yaml:** lint+test+build before every commit
-- **.github/workflows/ci-cd.yml:** Test on push, publish on `v*` tag
-- **docs/SESSION-ANALYSIS.md:** Session decisions, root causes, prevention checklist
+- `npm run lint && npm test && npm run build && npm run self-scan` — all passing, `self-scan --strict` verdict `GO` (`exitCode: 0`, 0 findings).

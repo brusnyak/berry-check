@@ -7,7 +7,7 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'warning';
 
 export type Verdict = 'GO' | 'CONDITIONAL GO' | 'NO-GO' | 'ERROR';
 
-export type OutputFormat = 'pretty' | 'json' | 'markdown' | 'sarif';
+export type OutputFormat = 'pretty' | 'json' | 'markdown' | 'sarif' | 'agent';
 
 export type ExecutionClass = 'static-read' | 'code-exec' | 'network-probe';
 
@@ -35,6 +35,7 @@ export interface CapabilityGraph {
   frameworks: string[];
   packageManagers: string[];
   surfaces: Record<SurfaceName, SurfaceSignal>;
+  workspaces?: string[];
   manifests: {
     packageJson?: Record<string, unknown>;
     pyprojectToml?: string;
@@ -58,7 +59,26 @@ export interface CapabilityGraph {
   allFiles: string[];
   targetFiles: string[];
   diffHunks: Map<string, string>;
+  reverseImports?: Map<string, string[]>;
+  astScopeOnly?: boolean;
+  fileCache?: Map<string, string>;
 }
+
+export type ResolutionTier = 'builtin' | 'local' | 'cache' | 'fallback' | 'missing';
+
+export type AdapterOutcome = 'ok' | 'failed' | 'offline' | 'skipped';
+
+export type CoverageSlot =
+  | 'secrets'
+  | 'sast-taint'
+  | 'sca-lockfile'
+  | 'iac'
+  | 'privacy-dataflow'
+  | 'mcp-security'
+  | 'js-readiness'
+  | 'typecheck'
+  | 'tests'
+  | 'ai-eval';
 
 export interface Finding {
   id: string;
@@ -77,6 +97,11 @@ export interface Finding {
   detectedBy: string[];
   remediation: string;
   surface?: SurfaceName;
+  cwe?: string;
+  owasp?: string[];
+  evidenceChain?: string[];
+  rootCauseKey?: string;
+  exactFix?: string;
 }
 
 export interface UnverifiedCheck {
@@ -94,6 +119,7 @@ export interface BerryConfig {
   strict?: boolean;
   licensePolicy?: LicensePolicy;
   allowNpx?: boolean;
+  opengrepConfig?: string;
   ignore?: string[];
   timeouts?: Record<string, number>;
   adapters?: Record<string, boolean>;
@@ -105,9 +131,23 @@ export interface BerryConfig {
 }
 
 export interface CliOptions {
-  command: 'scan' | 'doctor' | 'init' | 'explain' | 'rules' | 'adapters' | 'help' | 'version';
+  command:
+    | 'scan'
+    | 'check-files'
+    | 'doctor'
+    | 'init'
+    | 'explain'
+    | 'rules'
+    | 'adapters'
+    | 'plan'
+    | 'mcp'
+    | 'help'
+    | 'version';
   targetDir: string;
+  checkFiles?: string[];
   explainRuleId?: string;
+  planSpecPath?: string;
+  opengrepConfig?: string;
   scope: 'diff' | 'full';
   failOn: Exclude<Severity, 'warning'>;
   format: OutputFormat;
@@ -122,8 +162,38 @@ export interface CliOptions {
   offline?: boolean;
   noDownload?: boolean;
   refreshPins?: boolean;
+  includeDev?: boolean;
+  baselinePath?: string;
+  writeBaselinePath?: string;
+  initAgent?: 'claude' | 'cursor' | 'codex' | 'all';
+  initHooks?: boolean;
+  initCi?: boolean;
+  initMcp?: boolean;
   adapters?: string[];
   categories?: string[];
+}
+
+export interface PlanInvariant {
+  id: string;
+  surface: SurfaceName | 'supplyChain' | 'egress';
+  category: string;
+  severity: Exclude<Severity, 'warning'>;
+  assertion: string;
+  targetHints: string[];
+  verifier: string;
+  status?: 'satisfied' | 'violated' | 'unverified';
+  verificationStrength?: 'ast-proven' | 'taint' | 'heuristic' | 'unverified';
+}
+
+export interface PlanContract {
+  version: '1.0.0';
+  specFile: string;
+  specHash: string;
+  generatedAt: string;
+  detectedPlanSurfaces: string[];
+  repoLanguages: string[];
+  repoFrameworks: string[];
+  invariants: PlanInvariant[];
 }
 
 export interface AdapterCatalogEntry {
@@ -152,6 +222,9 @@ export interface AdapterStatus {
   license: string;
   licenseTier: LicenseTier;
   available: boolean;
+  resolutionTier?: ResolutionTier;
+  outcome?: AdapterOutcome;
+  coverageSlot?: CoverageSlot;
   resolvedPath?: string;
   version?: string;
   executionClass: ExecutionClass;
@@ -222,10 +295,18 @@ export interface ScanReport {
     unverifiedCount: number;
     runtimeRemindersCount: number;
     deduplicatedCount: number;
+    suppressedCount?: number;
   };
   findings: Finding[];
   unverifiedChecks: UnverifiedCheck[];
   runtimeReminders: RuntimeReminder[];
+  planContract?: {
+    path: string;
+    satisfied: number;
+    violated: number;
+    unverified: number;
+    invariants?: PlanInvariant[];
+  };
   auditPackPath?: string;
   aiReview?: string;
 }
@@ -241,6 +322,9 @@ export interface AdapterDescriptor {
   id: string;
   name: string;
   binary: string;
+  altBinaries?: string[];
+  builtin?: boolean;
+  coverageSlot?: CoverageSlot;
   license: string;
   licenseTier: LicenseTier;
   executionClass: ExecutionClass;
@@ -260,4 +344,5 @@ export interface AdapterDescriptor {
     options: CliOptions
   ) => Promise<AdapterRunResult>;
 }
+
 

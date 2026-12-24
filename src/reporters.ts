@@ -118,6 +118,79 @@ const SEVERITY_ORDER: Record<string, number> = {
   warning: 1,
 };
 
+export interface RootCauseGroup {
+  rootCauseKey: string;
+  ruleId: string;
+  severity: Finding['severity'];
+  title: string;
+  count: number;
+  locations: string[];
+  exactFix?: string;
+  remediation: string;
+  evidenceChain?: string[];
+}
+
+export function deriveRootCauseKey(f: Finding): string {
+  if (f.rootCauseKey) return f.rootCauseKey;
+  if (
+    f.ruleId.startsWith('osv:') ||
+    f.ruleId.startsWith('npm-audit:') ||
+    f.ruleId.startsWith('pnpm-audit:') ||
+    f.ruleId.startsWith('pip-audit:') ||
+    f.ruleId.startsWith('cargo-audit:')
+  ) {
+    const pkgMatch =
+      f.findingClass.match(/^cve:([^:]+)/i) ??
+      f.title.match(/(?:in|package)\s+([@a-z0-9_./-]+)/i);
+    const pkg = pkgMatch?.[1]?.toLowerCase();
+    return pkg ? `${f.path}::pkg:${pkg}` : `${f.path}::${f.findingClass}`;
+  }
+  if (
+    f.ruleId === 'berry:ai-route-no-ratelimit' ||
+    f.ruleId === 'berry:db-missing-rls' ||
+    f.ruleId === 'berry:billing-rawbody-order' ||
+    f.ruleId === 'berry:ci-unpinned-action'
+  ) {
+    return `${f.ruleId}::${f.path}`;
+  }
+  return `${f.ruleId}::${f.path}`;
+}
+
+export function groupFindingsByRootCause(findings: Finding[]): RootCauseGroup[] {
+  const groups = new Map<string, RootCauseGroup>();
+  for (const f of findings) {
+    const key = deriveRootCauseKey(f);
+    const loc = `${f.path}:${f.line}`;
+    const existing = groups.get(key);
+    if (!existing) {
+      groups.set(key, {
+        rootCauseKey: key,
+        ruleId: f.ruleId,
+        severity: f.severity,
+        title: f.title,
+        count: 1,
+        locations: [loc],
+        ...(f.exactFix ? { exactFix: f.exactFix } : {}),
+        remediation: f.remediation,
+        ...(f.evidenceChain?.length ? { evidenceChain: [...f.evidenceChain] } : {}),
+      });
+    } else {
+      existing.count++;
+      if (!existing.locations.includes(loc)) {
+        existing.locations.push(loc);
+      }
+      if ((SEVERITY_ORDER[f.severity] ?? 0) > (SEVERITY_ORDER[existing.severity] ?? 0)) {
+        existing.severity = f.severity;
+      }
+      if (!existing.exactFix && f.exactFix) existing.exactFix = f.exactFix;
+      if ((!existing.evidenceChain || existing.evidenceChain.length === 0) && f.evidenceChain?.length) {
+        existing.evidenceChain = [...f.evidenceChain];
+      }
+    }
+  }
+  return Array.from(groups.values());
+}
+
 function formatCategoryRow(c: CategoryScore): string {
   const name = c.category.padEnd(30);
   if (c.status === 'clean') {
@@ -214,14 +287,19 @@ export function formatPrettyReport(report: ScanReport): string {
 
       const normDesc = f.description.replace(/\s+/g, ' ').trim();
       const normFix = f.remediation.replace(/\s+/g, ' ').trim();
+      if (f.evidenceChain && f.evidenceChain.length > 0) {
+        pushWrapped(lines, 'Chain', '36', f.evidenceChain.join(' -> '), '     ');
+      }
       if (normFix && normFix !== normDesc) {
         pushWrapped(lines, 'Fix  ', '32', f.remediation, '     ');
       }
 
       const confWord = f.confidence >= 0.9 ? 'high' : f.confidence >= 0.75 ? 'medium' : 'heuristic';
       const tools = f.detectedBy.join(' + ');
+      const stdTags = [f.cwe, ...(f.owasp ?? [])].filter(Boolean).join(', ');
+      const stdSuffix = stdTags ? ` · ${stdTags}` : '';
       lines.push(
-        `     ${ansi('Rule ', '90')}  ${ansi(`${f.ruleId} · confidence: ${confWord} · via ${tools}`, '90')}`
+        `     ${ansi('Rule ', '90')}  ${ansi(`${f.ruleId}${stdSuffix} · confidence: ${confWord} · via ${tools}`, '90')}`
       );
       lines.push('');
     });
@@ -294,6 +372,12 @@ export function formatPrettyReport(report: ScanReport): string {
   if (report.summary.deduplicatedCount > 0) {
     lines.push(
       `  ${ansi('•', '90')} Merged ${report.summary.deduplicatedCount} duplicate finding(s) across external adapters.`
+    );
+  }
+
+  if (report.planContract) {
+    lines.push(
+      `  ${ansi('•', '90')} Plan contract (${report.planContract.path}): ${report.planContract.satisfied} satisfied, ${report.planContract.violated} violated, ${report.planContract.unverified} unverified`
     );
   }
 
@@ -400,16 +484,19 @@ export function formatSarifReport(report: ScanReport): string {
       shortDescription: { text: string };
       fullDescription: { text: string };
       help: { text: string };
+      properties?: { tags: string[] };
     }
   >();
 
   for (const f of report.findings) {
     if (!rulesMap.has(f.ruleId)) {
+      const tags = [f.cwe, ...(f.owasp ?? [])].filter((t): t is string => Boolean(t));
       rulesMap.set(f.ruleId, {
         id: f.ruleId,
         shortDescription: { text: f.title },
         fullDescription: { text: f.description },
         help: { text: f.remediation },
+        ...(tags.length > 0 ? { properties: { tags } } : {}),
       });
     }
   }
@@ -453,3 +540,42 @@ export function formatSarifReport(report: ScanReport): string {
 
   return JSON.stringify(sarif, null, 2);
 }
+
+export function formatAgentReport(report: ScanReport): string {
+  const failThreshold = SEVERITY_ORDER[report.failOn] ?? 4;
+  const rootCauseGroups = groupFindingsByRootCause(report.findings);
+  const payload = {
+    verdict: report.verdict,
+    exitCode: report.exitCode,
+    scope: report.scope,
+    failOn: report.failOn,
+    durationMs: report.durationMs,
+    filesScanned: report.capabilities.filesScanned,
+    blockingCount: report.summary.blockingCount,
+    warningCount: report.summary.warningCount,
+    suppressedCount: report.summary.suppressedCount ?? 0,
+    unverifiedCount: report.summary.unverifiedCount,
+    ...(report.planContract ? { planContract: report.planContract } : {}),
+    rootCauseGroups,
+    issues: report.findings.map((f) => ({
+      ruleId: f.ruleId,
+      severity: f.severity,
+      blocking: (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold,
+      where: `${f.path}:${f.line}`,
+      title: f.title,
+      ...(f.evidenceChain?.length ? { chain: f.evidenceChain } : {}),
+      why: f.description,
+      exactFix: f.exactFix ?? f.remediation,
+      verifyCmd: `npx berry-check check-files ${f.path} --format agent`,
+      rootCauseKey: deriveRootCauseKey(f),
+    })),
+    unverifiedChecks: report.unverifiedChecks.map((u) => ({
+      id: u.id,
+      check: u.check,
+      reason: u.reason,
+      howToVerify: u.howToVerify,
+    })),
+  };
+  return JSON.stringify(payload, null, 2);
+}
+

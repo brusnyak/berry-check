@@ -170,12 +170,12 @@ describe('--allow-npx CLI defaults', () => {
   });
 });
 
-describe('ADAPTER_CATALOG fetch & install metadata for all 18 integrated adapters', () => {
+describe('ADAPTER_CATALOG fetch & install metadata for all 20 integrated external adapters', () => {
   const integrated = ADAPTER_CATALOG.filter((e) => e.implemented);
 
-  it('has 18 integrated adapters matching ADAPTER_REGISTRY', () => {
-    expect(integrated).toHaveLength(18);
-    expect(ADAPTER_REGISTRY).toHaveLength(19);
+  it('has 20 integrated external adapters matching ADAPTER_REGISTRY (21 including osv-native)', () => {
+    expect(integrated).toHaveLength(20);
+    expect(ADAPTER_REGISTRY).toHaveLength(21);
     for (const entry of integrated) {
       expect(entry.installCommand, `${entry.id} has installCommand`).toBeTruthy();
     }
@@ -193,7 +193,7 @@ describe('ADAPTER_CATALOG fetch & install metadata for all 18 integrated adapter
     for (const id of ['ruff', 'pip-audit', 'semgrep', 'mcp-scan', 'pytest', 'garak']) {
       const entry = integrated.find((e) => e.id === id)!;
       expect(entry.npxCommand).toMatch(/^uvx /);
-      expect(entry.fallbackCommands?.[0]).toMatch(/^pipx run /);
+      expect(entry.fallbackCommands?.some((c) => /^pipx run /.test(c))).toBe(true);
       expect(entry.installCommand).toMatch(/pip install/);
     }
   });
@@ -301,20 +301,20 @@ describe('real resolveBinary() fallback resolution', () => {
   });
 });
 
-describe('auto-run coverage across all 19 integrated adapters', () => {
+describe('auto-run coverage across all 21 integrated adapters', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockLocalBins.clear();
     process.env.PATH = originalPath;
   });
 
-  it('auto-runs all 19 integrated adapters on a polyglot repo when runtimes are available', async () => {
+  it('auto-runs all 21 integrated adapters on a polyglot repo when runtimes are available', async () => {
     const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'berrycheck-polyglot-'));
     tempDirs.push(tmpRepo);
     fs.writeFileSync(path.join(tmpRepo, 'run.hitlog.jsonl'), '', 'utf8');
 
-    // Only runtimes + built-in npm + standalone opengrep are present; no other adapter binaries installed locally.
-    for (const bin of ['npx', 'uvx', 'go', 'npm', 'opengrep']) {
+    // Only runtimes + built-in npm + standalone opengrep/cargo-audit are present; no other adapter binaries installed locally.
+    for (const bin of ['npx', 'uvx', 'go', 'npm', 'opengrep', 'cargo-audit']) {
       mockLocalBins.add(bin);
     }
 
@@ -398,8 +398,16 @@ describe('auto-run coverage across all 19 integrated adapters', () => {
         return { exitCode: 0, stdout: JSON.stringify({ advisories: {} }), stderr: '', timedOut: false, durationMs: 10 };
       }
 
-      if (joined.includes('mcp-scan')) {
+      if (joined.includes('snyk-agent-scan') || joined.includes('mcp-scan')) {
         return { exitCode: 0, stdout: JSON.stringify({ servers: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('agents-shipgate')) {
+        return { exitCode: 0, stdout: JSON.stringify({ findings: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('cargo-audit')) {
+        return { exitCode: 0, stdout: JSON.stringify({ vulnerabilities: { list: [] } }), stderr: '', timedOut: false, durationMs: 10 };
       }
 
       if (joined.includes('pytest')) {
@@ -411,8 +419,8 @@ describe('auto-run coverage across all 19 integrated adapters', () => {
 
     const graph = makeGraph({
       rootDir: tmpRepo,
-      languages: ['typescript', 'javascript', 'python', 'go'],
-      packageManagers: ['npm', 'pnpm', 'pip', 'go'],
+      languages: ['typescript', 'javascript', 'python', 'go', 'rust'],
+      packageManagers: ['npm', 'pnpm', 'pip', 'go', 'cargo'],
       hasContainersOrIaC: true,
       surfaces: {
         billing: { active: true, evidence: ['dependency:stripe'] },
@@ -433,6 +441,8 @@ describe('auto-run coverage across all 19 integrated adapters', () => {
         'tests/test_app.py',
         'main.go',
         'go.mod',
+        'Cargo.toml',
+        'Cargo.lock',
         'requirements.txt',
         'tsconfig.json',
         'package.json',
@@ -452,7 +462,7 @@ describe('auto-run coverage across all 19 integrated adapters', () => {
       makeOptions({ targetDir: tmpRepo, exec: true })
     );
 
-    expect(result.statuses).toHaveLength(19);
+    expect(result.statuses).toHaveLength(21);
     for (const s of result.statuses) {
       expect(s.applicable, `${s.id} should be applicable`).toBe(true);
       expect(s.ran, `${s.id} should have run (skippedReason=${s.skippedReason})`).toBe(true);

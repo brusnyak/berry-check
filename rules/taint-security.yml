@@ -1,0 +1,143 @@
+# Copyright 2026 BerryCheck Contributors
+# SPDX-License-Identifier: Apache-2.0
+#
+# Permissive Apache-2.0 Opengrep SAST & intra-file taint rules bundled with
+# berry-check so `opengrep` runs reliably under both `--oss-only` and standard
+# modes without Semgrep Rules v1.0 or Commons Clause licensing restrictions.
+
+rules:
+  - id: berry-taint-js-ssrf
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Untrusted request input flows into an outbound HTTP client call without an
+      allowlist or private-IP egress guard (SSRF).
+    metadata:
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+      owasp:
+        - "A10:2021"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.query.$FIELD
+      - pattern: $REQ.body
+      - pattern: $REQ.body.$FIELD
+      - pattern: $REQ.params
+      - pattern: $REQ.params.$FIELD
+    pattern-sanitizers:
+      - pattern: isAllowedUrl(...)
+      - pattern: validateOutboundUrl(...)
+      - pattern: assertSafeUrl(...)
+    pattern-sinks:
+      - pattern: fetch($SINK, ...)
+      - pattern: axios($SINK, ...)
+      - pattern: axios.get($SINK, ...)
+      - pattern: axios.post($SINK, ...)
+      - pattern: axios.request($SINK, ...)
+      - pattern: http.request($SINK, ...)
+      - pattern: https.request($SINK, ...)
+
+  - id: berry-taint-js-command-exec
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Untrusted request or model input reaches a shell execution sink. Use
+      execFile/spawn with static argument arrays instead of shell interpolation.
+    metadata:
+      cwe:
+        - "CWE-78: Improper Neutralization of Special Elements used in an OS Command"
+    pattern-sources:
+      - pattern: $REQ.query
+      - pattern: $REQ.query.$FIELD
+      - pattern: $REQ.body
+      - pattern: $REQ.body.$FIELD
+      - pattern: $REQ.params.$FIELD
+    pattern-sinks:
+      - pattern: exec($SINK, ...)
+      - pattern: execSync($SINK, ...)
+      - pattern: child_process.exec($SINK, ...)
+      - pattern: child_process.execSync($SINK, ...)
+      - pattern: eval($SINK)
+
+  - id: berry-taint-js-sql-concat
+    mode: taint
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: >
+      Untrusted input flows into a raw SQL query method. Use parameterized
+      prepared statements instead of string concatenation.
+    metadata:
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+    pattern-sources:
+      - pattern: $REQ.query.$FIELD
+      - pattern: $REQ.body.$FIELD
+      - pattern: $REQ.params.$FIELD
+    pattern-sinks:
+      - pattern: $DB.query($SINK, ...)
+      - pattern: $DB.$queryRawUnsafe($SINK, ...)
+      - pattern: $DB.$executeRawUnsafe($SINK, ...)
+
+  - id: berry-taint-python-ssrf
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >
+      Untrusted request input flows into requests/httpx/urllib without egress URL
+      allowlisting (SSRF).
+    metadata:
+      cwe:
+        - "CWE-918: Server-Side Request Forgery (SSRF)"
+    pattern-sources:
+      - pattern: request.args.get(...)
+      - pattern: request.json
+      - pattern: request.form.get(...)
+    pattern-sanitizers:
+      - pattern: is_allowed_url(...)
+      - pattern: validate_url(...)
+    pattern-sinks:
+      - pattern: requests.get($SINK, ...)
+      - pattern: requests.post($SINK, ...)
+      - pattern: httpx.get($SINK, ...)
+      - pattern: httpx.post($SINK, ...)
+      - pattern: urllib.request.urlopen($SINK, ...)
+
+  - id: berry-taint-python-shell-exec
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >
+      Untrusted input reaches subprocess with shell=True or os.system/eval. Pass
+      an argument list with shell=False.
+    metadata:
+      cwe:
+        - "CWE-78: OS Command Injection"
+    pattern-sources:
+      - pattern: request.args.get(...)
+      - pattern: request.json
+      - pattern: request.form.get(...)
+    pattern-sinks:
+      - pattern: subprocess.run($SINK, ..., shell=True, ...)
+      - pattern: subprocess.Popen($SINK, ..., shell=True, ...)
+      - pattern: os.system($SINK)
+      - pattern: eval($SINK)
+
+  - id: berry-taint-go-cmd-exec
+    mode: taint
+    languages: [go]
+    severity: ERROR
+    message: >
+      Untrusted HTTP input reaches exec.Command shell or dynamic binary path.
+    metadata:
+      cwe:
+        - "CWE-78: OS Command Injection"
+    pattern-sources:
+      - pattern: $R.URL.Query().Get(...)
+      - pattern: $R.FormValue(...)
+    pattern-sinks:
+      - pattern: exec.Command("sh", "-c", $SINK)
+      - pattern: exec.Command("bash", "-c", $SINK)
+      - pattern: exec.CommandContext($CTX, "sh", "-c", $SINK)
+      - pattern: exec.Command($SINK, ...)

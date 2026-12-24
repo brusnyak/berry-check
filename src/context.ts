@@ -13,15 +13,17 @@ import type { BerryConfig, CapabilityGraph, SurfaceName, SurfaceSignal } from '.
 
 const execFileAsync = promisify(execFile);
 
-const MAX_FILES = 5000;
+const MAX_FALLBACK_FILES = 50000;
 const MAX_FILE_BYTES = 512 * 1024;
+const MAX_CACHE_TOTAL_BYTES = 64 * 1024 * 1024;
+const FILE_CACHE_BYTES = new WeakMap<Map<string, string>, number>();
 
 async function tryGit(rootDir: string, args: string[]): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync('git', args, {
       cwd: rootDir,
-      timeout: 5000,
-      maxBuffer: 8 * 1024 * 1024,
+      timeout: 10000,
+      maxBuffer: 64 * 1024 * 1024,
     });
     return stdout;
   } catch {
@@ -70,7 +72,7 @@ function walkFiles(rootDir: string, ignorePatterns: string[]): string[] {
   const results: string[] = [];
   const stack: string[] = [rootDir];
 
-  while (stack.length > 0 && results.length < MAX_FILES) {
+  while (stack.length > 0 && results.length < MAX_FALLBACK_FILES) {
     const current = stack.pop()!;
     let entries: fs.Dirent[];
     try {
@@ -81,7 +83,7 @@ function walkFiles(rootDir: string, ignorePatterns: string[]): string[] {
 
     entries.sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
-      if (results.length >= MAX_FILES) break;
+      if (results.length >= MAX_FALLBACK_FILES) break;
       const fullPath = path.join(current, entry.name);
       const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
 
@@ -98,6 +100,31 @@ function walkFiles(rootDir: string, ignorePatterns: string[]): string[] {
   return results;
 }
 
+async function listGitFiles(rootDir: string, ignorePatterns: string[]): Promise<string[] | null> {
+  const [listed, deleted] = await Promise.all([
+    tryGit(rootDir, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']),
+    tryGit(rootDir, ['ls-files', '-z', '--deleted']),
+  ]);
+  if (listed === null) return null;
+
+  const deletedSet = new Set<string>();
+  if (deleted) {
+    for (const raw of deleted.split('\0')) {
+      if (raw) deletedSet.add(raw.replace(/\\/g, '/'));
+    }
+  }
+
+  const seen = new Set<string>();
+  for (const raw of listed.split('\0')) {
+    if (!raw) continue;
+    const norm = raw.replace(/\\/g, '/').replace(/^\.\//, '');
+    if (!norm || deletedSet.has(norm)) continue;
+    if (isPathIgnored(norm, ignorePatterns)) continue;
+    seen.add(norm);
+  }
+  return Array.from(seen).sort();
+}
+
 export function safeReadText(filePath: string): string | null {
   try {
     const stat = fs.statSync(filePath);
@@ -106,6 +133,33 @@ export function safeReadText(filePath: string): string | null {
   } catch {
     return null;
   }
+}
+
+function readCachedFromMap(
+  rootDir: string,
+  cache: Map<string, string>,
+  relPath: string
+): string | null {
+  const normalized = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!normalized || normalized === '.') return null;
+  const cached = cache.get(normalized);
+  if (cached !== undefined) return cached;
+  const content = safeReadText(path.join(rootDir, normalized));
+  if (content !== null) {
+    const used = FILE_CACHE_BYTES.get(cache) ?? 0;
+    if (used + content.length <= MAX_CACHE_TOTAL_BYTES) {
+      cache.set(normalized, content);
+      FILE_CACHE_BYTES.set(cache, used + content.length);
+    }
+  }
+  return content;
+}
+
+export function readCachedText(graph: CapabilityGraph, relPath: string): string | null {
+  if (!graph.fileCache) {
+    graph.fileCache = new Map<string, string>();
+  }
+  return readCachedFromMap(graph.rootDir, graph.fileCache, relPath);
 }
 
 function safeReadJson(filePath: string): Record<string, unknown> | undefined {
@@ -134,31 +188,267 @@ function parseDiffHunks(rawDiff: string): Map<string, string> {
   return map;
 }
 
+function resolveRelativeJsTarget(
+  fromFile: string,
+  specifier: string,
+  allFileSet: Set<string>
+): string | undefined {
+  if (!specifier.startsWith('.')) return undefined;
+  const baseDir = path.posix.dirname(fromFile.replace(/\\/g, '/'));
+  const joined = path.posix.normalize(path.posix.join(baseDir, specifier));
+  const stripped = joined.replace(/\.(?:js|jsx|mjs|cjs)$/i, '');
+
+  const candidates = [
+    joined,
+    `${joined}.ts`,
+    `${joined}.tsx`,
+    `${joined}.mts`,
+    `${joined}.js`,
+    `${joined}.jsx`,
+    `${joined}.mjs`,
+    `${stripped}.ts`,
+    `${stripped}.tsx`,
+    `${stripped}.mts`,
+    `${joined}/index.ts`,
+    `${joined}/index.tsx`,
+    `${joined}/index.js`,
+    `${joined}/index.mjs`,
+  ];
+
+  for (const cand of candidates) {
+    if (allFileSet.has(cand)) return cand;
+  }
+  return undefined;
+}
+
+function extractRelativeImportSpecs(content: string): string[] {
+  const specs: string[] = [];
+  const re =
+    /(?:import|export)\s+(?:[^'"`\n;]*?\bfrom\s*)?['"](\.[^'"]+)['"]|import\s*\(\s*['"](\.[^'"]+)['"]\s*\)|require\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(content)) !== null) {
+    const spec = m[1] ?? m[2] ?? m[3];
+    if (spec) specs.push(spec);
+  }
+  return specs;
+}
+
+const DIFF_JS_RE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i;
+
+function expandDiffBlastRadius(
+  rootDir: string,
+  allFiles: string[],
+  changedSet: Set<string>,
+  cache: Map<string, string>
+): { expandedFiles: string[]; reverseImports: Map<string, string[]> } {
+  const expanded = new Set<string>(changedSet);
+  const reverseImports = new Map<string, string[]>();
+  const allFileSet = new Set(allFiles.map((f) => f.replace(/\\/g, '/')));
+
+  // 1. Forward 1-hop dependencies of changed JS/TS files
+  const changedJs = Array.from(changedSet).filter((f) => DIFF_JS_RE.test(f));
+  const changedStemSet = new Set<string>();
+
+  for (const rel of changedJs) {
+    const base = path.posix.basename(rel).replace(/\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/i, '');
+    changedStemSet.add(base === 'index' ? path.posix.basename(path.posix.dirname(rel)) : base);
+    const content = readCachedFromMap(rootDir, cache, rel);
+    if (!content) continue;
+    for (const spec of extractRelativeImportSpecs(content)) {
+      const target = resolveRelativeJsTarget(rel, spec, allFileSet);
+      if (target) {
+        expanded.add(target);
+        const list = reverseImports.get(target) ?? [];
+        if (!list.includes(rel)) {
+          list.push(rel);
+          reverseImports.set(target, list);
+        }
+      }
+    }
+  }
+
+  if (changedStemSet.size === 0) {
+    return { expandedFiles: Array.from(expanded).sort(), reverseImports };
+  }
+
+  // 2. Reverse 1-hop importers across all repo JS/TS files (fast pre-filter on stem string)
+  const stems = Array.from(changedStemSet).filter(Boolean);
+  for (const rel of allFiles) {
+    if (!DIFF_JS_RE.test(rel) || rel.endsWith('.d.ts')) continue;
+    if (changedSet.has(rel)) continue;
+    const content = readCachedFromMap(rootDir, cache, rel);
+    if (!content) continue;
+    if (!stems.some((stem) => content.includes(stem))) continue;
+
+    for (const spec of extractRelativeImportSpecs(content)) {
+      const target = resolveRelativeJsTarget(rel, spec, allFileSet);
+      if (target && changedSet.has(target)) {
+        expanded.add(rel);
+        const list = reverseImports.get(target) ?? [];
+        if (!list.includes(rel)) {
+          list.push(rel);
+          reverseImports.set(target, list);
+        }
+      }
+    }
+  }
+
+  return { expandedFiles: Array.from(expanded).sort(), reverseImports };
+}
+
+function globPrefixToRegex(pattern: string): RegExp {
+  const clean = pattern
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/\/+$/, '');
+  const escaped = clean
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*/g, '.*')
+    .replace(/\*/g, '[^/]+');
+  return new RegExp(`^${escaped}$`);
+}
+
+function discoverWorkspaces(
+  rootDir: string,
+  allFiles: string[],
+  packageJson: Record<string, unknown> | undefined,
+  cargoToml: string | undefined,
+  cache: Map<string, string>
+): { workspaces: string[]; extraPkgDeps: Record<string, string> } {
+  const workspacePatterns: string[] = [];
+
+  if (packageJson?.workspaces) {
+    if (Array.isArray(packageJson.workspaces)) {
+      workspacePatterns.push(...packageJson.workspaces.map(String));
+    } else if (
+      typeof packageJson.workspaces === 'object' &&
+      Array.isArray((packageJson.workspaces as { packages?: unknown[] }).packages)
+    ) {
+      workspacePatterns.push(
+        ...((packageJson.workspaces as { packages: unknown[] }).packages.map(String))
+      );
+    }
+  }
+
+  const pnpmWs = readCachedFromMap(rootDir, cache, 'pnpm-workspace.yaml');
+  if (pnpmWs) {
+    for (const line of pnpmWs.split(/\r?\n/)) {
+      const m = line.match(/^\s*-\s+['"]?([^'"#\n]+?)['"]?\s*$/);
+      if (m && m[1] && !m[1].startsWith('!')) {
+        workspacePatterns.push(m[1].trim());
+      }
+    }
+  }
+
+  if (cargoToml && /\[workspace\]/i.test(cargoToml)) {
+    const membersMatch = cargoToml.match(/\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/i);
+    if (membersMatch) {
+      for (const m of membersMatch[1].matchAll(/['"]([^'"]+)['"]/g)) {
+        workspacePatterns.push(m[1]);
+      }
+    }
+  }
+
+  const goWork = readCachedFromMap(rootDir, cache, 'go.work');
+  if (goWork) {
+    for (const m of goWork.matchAll(/^\s*(?:\.\/)?([A-Za-z0-9_./*-]+)\s*$/gm)) {
+      const tok = m[1].trim();
+      if (tok && tok !== 'use' && !tok.startsWith('go ')) {
+        workspacePatterns.push(tok);
+      }
+    }
+  }
+
+  const manifestDirs = new Set<string>();
+  const extraPkgDeps: Record<string, string> = {};
+
+  for (const rel of allFiles) {
+    if (rel === 'package.json') continue;
+    if (rel.endsWith('/package.json')) {
+      const dir = path.posix.dirname(rel);
+      manifestDirs.add(dir);
+      const raw = readCachedFromMap(rootDir, cache, rel);
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as {
+            dependencies?: Record<string, string>;
+            devDependencies?: Record<string, string>;
+          };
+          Object.assign(extraPkgDeps, parsed.dependencies ?? {}, parsed.devDependencies ?? {});
+        } catch {
+          // ignore invalid nested package.json
+        }
+      }
+    } else if (/\/(?:Cargo\.toml|go\.mod|pyproject\.toml)$/.test(rel)) {
+      manifestDirs.add(path.posix.dirname(rel));
+    }
+  }
+
+  const matchedWorkspaces = new Set<string>();
+  const matchers = workspacePatterns
+    .filter((p) => !p.startsWith('!'))
+    .map(globPrefixToRegex);
+
+  for (const dir of manifestDirs) {
+    if (matchers.length === 0 || matchers.some((re) => re.test(dir))) {
+      matchedWorkspaces.add(dir);
+    }
+  }
+  // Always retain declared manifest directories if patterns didn't explicitly exclude
+  for (const dir of manifestDirs) {
+    matchedWorkspaces.add(dir);
+  }
+
+  return {
+    workspaces: Array.from(matchedWorkspaces).sort(),
+    extraPkgDeps,
+  };
+}
+
 export async function buildCapabilityGraph(
   rootDir: string,
   scope: 'diff' | 'full',
-  config: BerryConfig
+  config: BerryConfig,
+  explicitFiles?: string[]
 ): Promise<CapabilityGraph> {
   const ignorePatterns = config.ignore ?? [];
-  const allFiles = walkFiles(rootDir, ignorePatterns);
+  const fileCache = new Map<string, string>();
 
   const gitCheck = await tryGit(rootDir, ['rev-parse', '--is-inside-work-tree']);
   const isGitRepo = gitCheck?.trim() === 'true';
 
+  const allFiles =
+    (isGitRepo ? await listGitFiles(rootDir, ignorePatterns) : null) ??
+    walkFiles(rootDir, ignorePatterns);
+
   let targetFiles = allFiles;
   let diffHunks = new Map<string, string>();
+  let reverseImports: Map<string, string[]> | undefined;
+  let astScopeOnly = false;
 
-  if (isGitRepo && scope === 'diff') {
+  if (explicitFiles && explicitFiles.length > 0) {
+    const explicitSet = new Set(
+      explicitFiles
+        .map((f) => f.replace(/\\/g, '/').replace(/^\.\//, ''))
+        .filter((f) => Boolean(f) && !isPathIgnored(f, ignorePatterns))
+    );
+    const blast = expandDiffBlastRadius(rootDir, allFiles, explicitSet, fileCache);
+    targetFiles = blast.expandedFiles;
+    reverseImports = blast.reverseImports;
+    astScopeOnly = true;
+  } else if (isGitRepo && scope === 'diff') {
     const changedSet = new Set<string>();
-    const headDiff = await tryGit(rootDir, ['diff', '--name-only', 'HEAD']);
-    const stagedDiff = await tryGit(rootDir, ['diff', '--cached', '--name-only']);
-    const untracked = await tryGit(rootDir, ['ls-files', '--others', '--exclude-standard']);
+    const [headDiff, stagedDiff, untracked] = await Promise.all([
+      tryGit(rootDir, ['diff', '--name-only', 'HEAD']),
+      tryGit(rootDir, ['diff', '--cached', '--name-only']),
+      tryGit(rootDir, ['ls-files', '--others', '--exclude-standard']),
+    ]);
 
     for (const out of [headDiff, stagedDiff, untracked]) {
       if (!out) continue;
       for (const line of out.split(/\r?\n/)) {
         const trimmed = line.trim().replace(/\\/g, '/');
-        if (trimmed && fs.existsSync(path.join(rootDir, trimmed)) && !matchesIgnore(trimmed, ignorePatterns)) {
+        if (trimmed && fs.existsSync(path.join(rootDir, trimmed)) && !isPathIgnored(trimmed, ignorePatterns)) {
           changedSet.add(trimmed);
         }
       }
@@ -170,7 +460,7 @@ export async function buildCapabilityGraph(
       if (lastCommit) {
         for (const line of lastCommit.split(/\r?\n/)) {
           const trimmed = line.trim().replace(/\\/g, '/');
-          if (trimmed && fs.existsSync(path.join(rootDir, trimmed)) && !matchesIgnore(trimmed, ignorePatterns)) {
+          if (trimmed && fs.existsSync(path.join(rootDir, trimmed)) && !isPathIgnored(trimmed, ignorePatterns)) {
             changedSet.add(trimmed);
           }
         }
@@ -183,30 +473,47 @@ export async function buildCapabilityGraph(
     }
 
     if (changedSet.size > 0) {
-      targetFiles = Array.from(changedSet).sort();
+      const blast = expandDiffBlastRadius(rootDir, allFiles, changedSet, fileCache);
+      targetFiles = blast.expandedFiles;
+      reverseImports = blast.reverseImports;
+      if (allFiles.length > 500) {
+        astScopeOnly = true;
+      }
     }
   }
 
   // Read manifests
   const packageJson = safeReadJson(path.join(rootDir, 'package.json'));
-  const pyprojectToml = safeReadText(path.join(rootDir, 'pyproject.toml')) ?? undefined;
-  const requirementsTxt = safeReadText(path.join(rootDir, 'requirements.txt')) ?? undefined;
-  const goMod = safeReadText(path.join(rootDir, 'go.mod')) ?? undefined;
-  const cargoToml = safeReadText(path.join(rootDir, 'Cargo.toml')) ?? undefined;
-  const cargoLock = safeReadText(path.join(rootDir, 'Cargo.lock')) ?? undefined;
+  const pyprojectToml = readCachedFromMap(rootDir, fileCache, 'pyproject.toml') ?? undefined;
+  const requirementsTxt = readCachedFromMap(rootDir, fileCache, 'requirements.txt') ?? undefined;
+  const goMod = readCachedFromMap(rootDir, fileCache, 'go.mod') ?? undefined;
+  const cargoToml = readCachedFromMap(rootDir, fileCache, 'Cargo.toml') ?? undefined;
+  const cargoLock = readCachedFromMap(rootDir, fileCache, 'Cargo.lock') ?? undefined;
   const serverJson = safeReadJson(path.join(rootDir, 'server.json'));
   const mcpJson =
     safeReadJson(path.join(rootDir, '.mcp.json')) ??
     safeReadJson(path.join(rootDir, 'mcp.json'));
-  const envExample = safeReadText(path.join(rootDir, '.env.example')) ?? undefined;
+  const envExample = readCachedFromMap(rootDir, fileCache, '.env.example') ?? undefined;
+
+  const { workspaces, extraPkgDeps } = discoverWorkspaces(
+    rootDir,
+    allFiles,
+    packageJson,
+    cargoToml,
+    fileCache
+  );
 
   const languages = new Set<string>();
   const frameworks = new Set<string>();
   const packageManagers = new Set<string>();
 
   for (const file of allFiles) {
-    if (file.endsWith('.ts') || file.endsWith('.tsx') || file.endsWith('.mts')) languages.add('typescript');
-    if (file.endsWith('.js') || file.endsWith('.jsx') || file.endsWith('.mjs')) languages.add('javascript');
+    if (file.endsWith('.ts') || file.endsWith('.tsx') || file.endsWith('.mts') || file.endsWith('.cts')) {
+      languages.add('typescript');
+    }
+    if (file.endsWith('.js') || file.endsWith('.jsx') || file.endsWith('.mjs') || file.endsWith('.cjs')) {
+      languages.add('javascript');
+    }
     if (file.endsWith('.py')) languages.add('python');
     if (file.endsWith('.go')) languages.add('go');
     if (file.endsWith('.sql')) languages.add('sql');
@@ -214,20 +521,23 @@ export async function buildCapabilityGraph(
     if (file.endsWith('.rs')) languages.add('rust');
   }
 
-  if (allFiles.includes('package-lock.json')) packageManagers.add('npm');
-  if (allFiles.includes('pnpm-lock.yaml')) packageManagers.add('pnpm');
-  if (allFiles.includes('yarn.lock')) packageManagers.add('yarn');
-  if (allFiles.includes('bun.lock') || allFiles.includes('bun.lockb')) packageManagers.add('bun');
-  if (allFiles.includes('uv.lock') || pyprojectToml || requirementsTxt) packageManagers.add('uv/pip');
-  if (allFiles.includes('poetry.lock')) packageManagers.add('poetry');
-  if (goMod || allFiles.includes('go.sum')) packageManagers.add('go');
-  if (allFiles.includes('Cargo.toml') || allFiles.includes('Cargo.lock')) packageManagers.add('cargo');
+  if (allFiles.some((f) => /(^|\/)package-lock\.json$/.test(f))) packageManagers.add('npm');
+  if (allFiles.some((f) => /(^|\/)pnpm-lock\.yaml$/.test(f))) packageManagers.add('pnpm');
+  if (allFiles.some((f) => /(^|\/)yarn\.lock$/.test(f))) packageManagers.add('yarn');
+  if (allFiles.some((f) => /(^|\/)bun\.lockb?$/.test(f))) packageManagers.add('bun');
+  if (allFiles.some((f) => /(^|\/)uv\.lock$/.test(f)) || pyprojectToml || requirementsTxt) {
+    packageManagers.add('uv/pip');
+  }
+  if (allFiles.some((f) => /(^|\/)poetry\.lock$/.test(f))) packageManagers.add('poetry');
+  if (goMod || allFiles.some((f) => /(^|\/)go\.(?:mod|sum)$/.test(f))) packageManagers.add('go');
+  if (allFiles.some((f) => /(^|\/)Cargo\.(?:toml|lock)$/.test(f))) packageManagers.add('cargo');
 
   const hasContainersOrIaC = allFiles.some((f) =>
     /(^|\/)(Dockerfile(\.[^/]+)?|(docker-)?compose\.ya?ml|Chart\.yaml)$|\.tf$/i.test(f)
   );
 
   const pkgDeps: Record<string, string> = {
+    ...extraPkgDeps,
     ...((packageJson?.dependencies as Record<string, string> | undefined) ?? {}),
     ...((packageJson?.devDependencies as Record<string, string> | undefined) ?? {}),
   };
@@ -285,6 +595,12 @@ export async function buildCapabilityGraph(
 
   if (serverJson) surfaces.mcp.evidence.push('manifest:server.json');
   if (mcpJson) surfaces.mcp.evidence.push('manifest:mcp.json');
+  const extraMcpConfigs = allFiles.filter((f) =>
+    /(?:^|\/)(?:\.cursor\/mcp\.json|\.vscode\/mcp\.json|claude_desktop_config\.json)$/i.test(f)
+  );
+  for (const cfg of extraMcpConfigs) {
+    if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`manifest:${cfg}`);
+  }
   for (const dep of ['@modelcontextprotocol/sdk', 'fastmcp', 'mcp']) {
     if (depNames.includes(dep) || pyManifestText.includes(dep)) {
       surfaces.mcp.evidence.push(`dependency:${dep}`);
@@ -300,19 +616,13 @@ export async function buildCapabilityGraph(
   }
   const rustCode = allFiles.filter((f) => f.endsWith('.rs'));
   for (const rel of rustCode) {
-    const raw = safeReadText(path.join(rootDir, rel));
+    const raw = readCachedFromMap(rootDir, fileCache, rel);
     if (!raw) continue;
     if (
       /use\s+(?:axum|tokio|tower_http|tokio_stream)\b|mod\s+(mcp|tools|hooks|providers)\s*{/i.test(raw)
     ) {
       if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`code:${rel}`);
     }
-  }
-
-  // Rust AI / LLM usage (agent harnesses calling Gemini/OpenAI/Anthropic, boa_engine, reqwest chat).
-  for (const rel of rustCode) {
-    const raw = safeReadText(path.join(rootDir, rel));
-    if (!raw) continue;
     if (
       /(gemini|openai|anthropic|claude|chat\.completions|generate_content|run_provider_turn|run_gemini|boa_engine|reqwest)/i.test(raw)
     ) {
@@ -326,7 +636,7 @@ export async function buildCapabilityGraph(
   );
   const ci: CapabilityGraph['ci'] = { workflowFiles };
   for (const wf of workflowFiles) {
-    const raw = safeReadText(path.join(rootDir, wf));
+    const raw = readCachedFromMap(rootDir, fileCache, wf);
     if (!raw) continue;
     const lines = raw.split(/\r?\n/);
     for (const line of lines) {
@@ -379,37 +689,54 @@ export async function buildCapabilityGraph(
     surfaces.publicWeb.evidence.push('web-entrypoint');
   }
 
-  // Sample source files for real import/SQL evidence (ignoring regex/string literals)
-  const codeFiles = allFiles.filter((f) =>
-    /\.(ts|tsx|js|jsx|mjs|py|go|sql)$/i.test(f)
+  // Sample ALL source files (no arbitrary 250 cap!) using cached reads, exiting early only once all buckets reach 5 items
+  const codeFiles = allFiles.filter(
+    (f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|sql)$/i.test(f) && !f.endsWith('.d.ts')
   );
-  for (const rel of codeFiles.slice(0, 250)) {
-    const raw = safeReadText(path.join(rootDir, rel));
+  for (const rel of codeFiles) {
+    if (
+      surfaces.billing.evidence.length >= 5 &&
+      surfaces.aiLlm.evidence.length >= 5 &&
+      surfaces.mcp.evidence.length >= 5 &&
+      surfaces.authDb.evidence.length >= 5
+    ) {
+      break;
+    }
+    const raw = readCachedFromMap(rootDir, fileCache, rel);
     if (!raw) continue;
     const isSql = rel.endsWith('.sql');
     if (!isSql) {
+      // Fast substring pre-check before stripping comments & regex literals
+      const maybeBilling = surfaces.billing.evidence.length < 5 && /stripe/i.test(raw);
+      const maybeAi = surfaces.aiLlm.evidence.length < 5 && /(?:genai|openai|anthropic)/i.test(raw);
+      const maybeMcp = surfaces.mcp.evidence.length < 5 && /(?:modelcontextprotocol|FastMCP|McpServer|StdioServerTransport|\bmcp\b)/i.test(raw);
+      if (!maybeBilling && !maybeAi && !maybeMcp) continue;
+
       const masked = stripCommentsAndRegexLiterals(raw);
       if (
-        /^\s*(?:import\b.*['"]stripe['"]|import\s+stripe\b|from\s+stripe\b)/m.test(raw) ||
-        /new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\(/.test(masked)
+        maybeBilling &&
+        (/^\s*(?:import\b.*['"]stripe['"]|import\s+stripe\b|from\s+stripe\b)/m.test(raw) ||
+          /new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\(/.test(masked))
       ) {
-        if (surfaces.billing.evidence.length < 5) surfaces.billing.evidence.push(`code:${rel}`);
+        surfaces.billing.evidence.push(`code:${rel}`);
       }
       if (
+        maybeAi &&
         /^\s*(?:import\b.*['"](?:@google\/genai|openai|@anthropic-ai\/sdk)['"]|import\s+(?:openai|anthropic)\b|from\s+google\s+import\s+genai)/m.test(
           raw
         )
       ) {
-        if (surfaces.aiLlm.evidence.length < 5) surfaces.aiLlm.evidence.push(`code:${rel}`);
+        surfaces.aiLlm.evidence.push(`code:${rel}`);
       }
       if (
-        /^\s*(?:import\b.*['"]@modelcontextprotocol\/sdk|from\s+(?:mcp|fastmcp)\b)/m.test(raw) ||
-        /new\s+(?:McpServer|StdioServerTransport)\s*\(|FastMCP\s*\(/.test(masked)
+        maybeMcp &&
+        (/^\s*(?:import\b.*['"]@modelcontextprotocol\/sdk|from\s+(?:mcp|fastmcp)\b)/m.test(raw) ||
+          /new\s+(?:McpServer|StdioServerTransport)\s*\(|FastMCP\s*\(/.test(masked))
       ) {
-        if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`code:${rel}`);
+        surfaces.mcp.evidence.push(`code:${rel}`);
       }
-    } else if (/^\s*create\s+table\b/im.test(raw)) {
-      if (surfaces.authDb.evidence.length < 5) surfaces.authDb.evidence.push(`sql:${rel}`);
+    } else if (surfaces.authDb.evidence.length < 5 && /^\s*create\s+table\b/im.test(raw)) {
+      surfaces.authDb.evidence.push(`sql:${rel}`);
     }
   }
 
@@ -456,6 +783,7 @@ export async function buildCapabilityGraph(
     languages: Array.from(languages).sort(),
     frameworks: Array.from(frameworks).sort(),
     packageManagers: Array.from(packageManagers).sort(),
+    workspaces,
     ci,
     surfaces,
     manifests: {
@@ -472,6 +800,9 @@ export async function buildCapabilityGraph(
     hasContainersOrIaC,
     allFiles,
     targetFiles,
+    reverseImports,
+    ...(astScopeOnly ? { astScopeOnly: true } : {}),
     diffHunks,
+    fileCache,
   };
 }

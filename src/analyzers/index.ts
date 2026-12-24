@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { analyzeAgentSecurity } from './agentSecurity.ts';
 import { analyzeAiLlmSurface } from './aiLlm.ts';
 import { analyzeAuthSurface } from './auth.ts';
 import { analyzeBillingSurface } from './billing.ts';
 import { analyzeMcpSurface } from './mcp.ts';
 import { analyzeOperationsAndCompliance } from './operations.ts';
+import { analyzeSupplyChain } from './supplyChain.ts';
 import { collectBaselineUnverifiedChecks } from './unverified.ts';
 import type {
   BerryConfig,
@@ -35,6 +37,8 @@ export function runNativeAnalyzers(
   const targetSet = new Set(graph.targetFiles);
 
   const authRes = analyzeAuthSurface(graph);
+  const agentRes = analyzeAgentSecurity(graph);
+  const supplyRes = analyzeSupplyChain(graph);
 
   const rawFindings: Finding[] = [
     ...analyzeBillingSurface(graph),
@@ -42,11 +46,16 @@ export function runNativeAnalyzers(
     ...analyzeMcpSurface(graph),
     ...authRes.findings,
     ...analyzeOperationsAndCompliance(graph),
+    ...agentRes.findings,
+    ...supplyRes.findings,
   ]
     .filter((f) => !disabled.has(f.ruleId))
     .filter((f) => !diffScoped || f.path === '.' || targetSet.has(f.path));
 
-  const assessedCategories = new Set<string>();
+  const assessedCategories = new Set<string>([
+    ...agentRes.assessedCategories,
+    ...supplyRes.assessedCategories,
+  ]);
   if (graph.surfaces.billing.active) assessedCategories.add('Billing & Revenue Integrity');
   if (graph.surfaces.aiLlm.active) assessedCategories.add('AI Cost & Agent Safety');
   if (graph.surfaces.mcp.active) assessedCategories.add('MCP & Tool Boundaries');

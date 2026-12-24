@@ -7,7 +7,7 @@ import { inspectAllAdapters } from './adapters/registry.ts';
 import { execBinary, resolveBinary } from './adapters/runner.ts';
 import { buildCapabilityGraph } from './context.ts';
 import { loadConfig } from './config.ts';
-import type { AdapterStatus, CapabilityGraph } from './types.ts';
+import type { AdapterStatus, CapabilityGraph, CliOptions } from './types.ts';
 
 export interface DoctorReport {
   tool: 'berry-check';
@@ -30,14 +30,17 @@ export interface DoctorReport {
   exitCode: 0 | 2;
 }
 
-export async function runDoctor(targetDir: string): Promise<DoctorReport> {
+export async function runDoctor(
+  targetDir: string,
+  options?: Partial<CliOptions>
+): Promise<DoctorReport> {
   const { config, error } = loadConfig(targetDir);
   if (error) {
     throw new Error(error);
   }
 
   const graph: CapabilityGraph = await buildCapabilityGraph(targetDir, 'full', config);
-  const adapters = await inspectAllAdapters(graph);
+  const adapters = await inspectAllAdapters(graph, config, options);
 
   const gitBin = resolveBinary('git', targetDir);
   const pyBin = resolveBinary('python3', targetDir) ?? resolveBinary('python', targetDir);
@@ -87,11 +90,22 @@ export function formatDoctorPretty(report: DoctorReport): string {
   lines.push('');
   lines.push('Adapters:');
   for (const a of report.adapters) {
-    const state = a.available ? 'READY' : 'MISSING';
+    const tier = a.resolutionTier ?? (a.available ? 'local' : 'missing');
+    const state =
+      tier === 'builtin'
+        ? a.available ? 'BUILTIN' : 'OFFLINE'
+        : tier === 'local'
+          ? 'READY'
+          : tier === 'cache'
+            ? 'CACHED'
+            : tier === 'fallback'
+              ? 'FALLBACK'
+              : 'MISSING';
     const scope = a.applicable ? a.importance.toUpperCase() : 'N/A';
     const ver = a.version ? ` (${a.version})` : '';
+    const detail = a.resolvedPath ?? (a.skippedReason ? a.skippedReason : 'not found');
     lines.push(
-      `  [${state.padEnd(7)}] ${a.id.padEnd(13)} ${scope.padEnd(11)} ${a.license.padEnd(28)} ${a.resolvedPath ?? 'not found'}${ver}`
+      `  [${state.padEnd(8)}] ${a.id.padEnd(13)} ${scope.padEnd(11)} ${a.license.padEnd(28)} ${detail}${ver}`
     );
   }
   lines.push('');

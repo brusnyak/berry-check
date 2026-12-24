@@ -115,6 +115,8 @@ export function initConfigFile(rootDir: string): { path: string; created: boolea
       'npm-audit': true,
       'pnpm-audit': true,
       'mcp-scan': true,
+      'agents-shipgate': true,
+      'cargo-audit': true,
       promptfoo: true,
       garak: true,
       pytest: true,

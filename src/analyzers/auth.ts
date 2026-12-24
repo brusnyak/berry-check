@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import path from 'node:path';
-import { safeReadText } from '../context.ts';
+import { getOrBuildJsGraph, JS_AST_FILE_RE } from '../ast/jsGraph.ts';
+import { readCachedText } from '../context.ts';
 import type { CapabilityGraph, Finding } from '../types.ts';
 
 function isCommentLine(line: string): boolean {
@@ -30,13 +30,79 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
   }
 
   const findings: Finding[] = [];
+  const jsGraph = getOrBuildJsGraph(graph);
   const codeFiles = graph.targetFiles.filter(
-    (f) => /\.(ts|tsx|js|jsx|mjs|py|go)$/i.test(f) && !isTestOrFixturePath(f)
+    (f) => /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go)$/i.test(f) && !isTestOrFixturePath(f)
   );
 
   for (const rel of codeFiles) {
-    const content = safeReadText(path.join(graph.rootDir, rel));
+    const content = readCachedText(graph, rel);
     if (!content) continue;
+    const normRel = rel.replace(/\\/g, '/');
+    const mod = JS_AST_FILE_RE.test(normRel) ? jsGraph.modules.get(normRel) : undefined;
+
+    if (mod) {
+      for (const hit of mod.authHits) {
+        if (hit.rule === 'cors-wildcard') {
+          findings.push({
+            id: `AUTH-001-${rel}:${hit.line}`,
+            ruleId: 'berry:auth-cors-wildcard-credentials',
+            title: 'CORS configured with wildcard origin ("*") and credentials enabled',
+            description: `${rel}:${hit.line} pairs wildcard CORS origin with credentials=true, exposing authenticated endpoints to cross-origin token/cookie theft.`,
+            category: 'Auth & Access Control',
+            severity: 'high',
+            confidence: 0.94,
+            path: rel,
+            line: hit.line,
+            snippet: hit.snippet,
+            findingClass: 'auth-cors-wildcard-credentials',
+            dedupKey: '',
+            detectedBy: ['berry-check'],
+            remediation: 'Use an explicit allowlist of trusted origins when credentials are enabled.',
+            surface: 'authDb',
+          });
+        } else if (hit.rule === 'weak-jwt') {
+          findings.push({
+            id: `AUTH-002-${rel}:${hit.line}`,
+            ruleId: 'berry:auth-weak-jwt-secret',
+            title: 'Hardcoded or fallback JWT/session signing secret detected',
+            description: `${rel}:${hit.line} provides a hardcoded literal or fallback signing secret, allowing attackers to forge session tokens.`,
+            category: 'Auth & Access Control',
+            severity: 'critical',
+            confidence: 0.94,
+            path: rel,
+            line: hit.line,
+            snippet: hit.snippet,
+            findingClass: 'auth-weak-jwt-secret',
+            dedupKey: '',
+            detectedBy: ['berry-check'],
+            remediation: 'Require signing secrets strictly from environment variables and fail fast at startup if unset.',
+            surface: 'authDb',
+          });
+        } else if (hit.rule === 'tls-disabled') {
+          findings.push({
+            id: `AUTH-003-${rel}:${hit.line}`,
+            ruleId: 'berry:auth-tls-disabled',
+            title: 'TLS certificate verification explicitly disabled',
+            description: `${rel}:${hit.line} disables TLS certificate verification, exposing auth tokens and API traffic to MITM attacks.`,
+            category: 'Auth & Access Control',
+            severity: 'high',
+            confidence: 0.95,
+            path: rel,
+            line: hit.line,
+            snippet: hit.snippet,
+            findingClass: 'auth-tls-disabled',
+            dedupKey: '',
+            detectedBy: ['berry-check'],
+            remediation: 'Remove TLS verification bypasses and configure proper CA certificates in staging/production.',
+            surface: 'authDb',
+          });
+        }
+      }
+      continue;
+    }
+
+    // Fallback for Python / Go / unparsed files
     const lines = content.split(/\r?\n/);
 
     // Check file-level CORS wildcard + credentials combination
@@ -76,7 +142,6 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
       const l = lines[i];
       if (isCommentLine(l)) continue;
 
-      // 1. Hardcoded or fallback JWT/session signing secret
       if (
         /(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*\|\|\s*['"][^'"]{2,}['"]/i.test(l) ||
         /os\.getenv\(\s*['"](?:JWT_SECRET|SECRET_KEY|SESSION_SECRET)['"]\s*,\s*['"][^'"]{2,}['"]\s*\)/i.test(l) ||
@@ -101,7 +166,6 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
         });
       }
 
-      // 2. Disabled TLS certificate validation
       if (
         /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|verify\s*=\s*False/i.test(
           l

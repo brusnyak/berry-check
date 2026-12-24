@@ -6,7 +6,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ADAPTER_CATALOG, isAllowedByLicensePolicy } from './catalog.ts';
+import { DEFAULT_IGNORE_DIRS } from '../config.ts';
 import { isPathIgnored } from '../context.ts';
 import {
   execBinary,
@@ -28,6 +30,7 @@ import type {
   CliOptions,
   Finding,
   LicensePolicy,
+  ResolutionTier,
   Severity,
   SurfaceName,
   UnverifiedCheck,
@@ -134,10 +137,28 @@ async function resolveAdapterExec(
   graph: CapabilityGraph,
   config: BerryConfig,
   options: CliOptions
-): Promise<{ resolved: ResolvedBinary | null; allowFallback: boolean }> {
+): Promise<{
+  resolved: ResolvedBinary | null;
+  allowFallback: boolean;
+  resolutionTier: ResolutionTier;
+  resolvedBinaryName?: string;
+}> {
+  if (adapter.builtin) {
+    return {
+      resolved: null,
+      allowFallback: false,
+      resolutionTier: 'builtin',
+      resolvedBinaryName: adapter.binary,
+    };
+  }
+
   const allowFallback =
     options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
   const meta = getCatalogMeta(adapter);
+  const candidates =
+    adapter.altBinaries && adapter.altBinaries.length > 0
+      ? adapter.altBinaries
+      : [adapter.binary];
 
   const normalize = (raw: string | ResolvedBinary): ResolvedBinary =>
     typeof raw === 'string'
@@ -145,8 +166,17 @@ async function resolveAdapterExec(
       : raw;
 
   // Tier 1: a binary already on the local PATH / project (including test shims).
-  const local = resolveBinary(adapter.binary, graph.rootDir, { allowFallback: false });
-  if (local) return { resolved: normalize(local), allowFallback };
+  for (const binName of candidates) {
+    const local = resolveBinary(binName, graph.rootDir, { allowFallback: false });
+    if (local) {
+      return {
+        resolved: normalize(local),
+        allowFallback,
+        resolutionTier: 'local',
+        resolvedBinaryName: binName,
+      };
+    }
+  }
 
   // Tier 2: official prebuilt binary cache (verified SHA-256), downloaded on
   // demand — makes `npx berry-check .` self-sufficient on a bare machine.
@@ -157,7 +187,12 @@ async function resolveAdapterExec(
       noDownload: options.noDownload,
     });
     if (cached) {
-      return { resolved: { command: cached, prefixArgs: [], viaFallback: false }, allowFallback };
+      return {
+        resolved: { command: cached, prefixArgs: [], viaFallback: false },
+        allowFallback,
+        resolutionTier: 'cache',
+        resolvedBinaryName: adapter.binary,
+      };
     }
   }
 
@@ -167,8 +202,87 @@ async function resolveAdapterExec(
     npxCommand: meta.npxCommand,
     fallbackCommands: meta.fallbackCommands,
   }) as ResolvedBinary | string | null;
-  if (!fallback) return { resolved: null, allowFallback };
-  return { resolved: normalize(fallback), allowFallback };
+  if (!fallback) {
+    return { resolved: null, allowFallback, resolutionTier: 'missing' };
+  }
+  const normalized = normalize(fallback);
+  return {
+    resolved: normalized,
+    allowFallback,
+    resolutionTier: normalized.viaFallback ? 'fallback' : 'local',
+    resolvedBinaryName: normalized.runnerCommand?.includes('mcp-scan')
+      ? 'mcp-scan'
+      : adapter.binary,
+  };
+}
+
+function resolveBundledOpengrepRules(): string | null {
+  for (const rel of ['../../rules/taint-security.yml', '../rules/taint-security.yml']) {
+    try {
+      const candidate = fileURLToPath(new URL(rel, import.meta.url));
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch {
+      // continue
+    }
+  }
+  return null;
+}
+
+function collectIgnoreExcludes(config: BerryConfig): string[] {
+  const dirs = new Set<string>(DEFAULT_IGNORE_DIRS);
+  for (const raw of config.ignore ?? []) {
+    const clean = raw.replace(/\\/g, '/').replace(/\/+\*\*$/, '').replace(/\/+$/, '');
+    if (clean && !clean.includes('*')) {
+      dirs.add(clean);
+    } else if (raw.trim()) {
+      dirs.add(raw.trim());
+    }
+  }
+  return Array.from(dirs);
+}
+
+function resolveOpengrepConfig(
+  graph: CapabilityGraph,
+  config: BerryConfig,
+  options: CliOptions
+): { configArg?: string; source?: 'explicit' | 'local' | 'default'; blockedReason?: string } {
+  const explicit = options.opengrepConfig ?? config.opengrepConfig;
+  if (explicit && explicit.trim()) {
+    return { configArg: explicit.trim(), source: 'explicit' };
+  }
+
+  const localCandidates = [
+    '.opengrep.yml',
+    '.opengrep.yaml',
+    '.opengrep',
+    '.semgrep.yml',
+    '.semgrep.yaml',
+    '.semgrep',
+  ];
+  for (const rel of localCandidates) {
+    if (fs.existsSync(path.join(graph.rootDir, rel))) {
+      return { configArg: rel, source: 'local' };
+    }
+  }
+
+  const bundled = resolveBundledOpengrepRules();
+  if (bundled) {
+    return { configArg: bundled, source: 'default' };
+  }
+
+  const licensePolicy: LicensePolicy = options.ossOnly
+    ? 'oss-only'
+    : config.licensePolicy ?? 'local-byo';
+  if (licensePolicy === 'oss-only') {
+    return {
+      blockedReason:
+        'Opengrep requires an explicit --config ruleset. Under --oss-only, BerryCheck skips default registry packs that may carry Commons Clause restrictions. Pass --opengrep-config <local-path|MIT-rules-pack> to enable Opengrep.',
+    };
+  }
+
+  return { configArg: 'p/security-audit', source: 'default' };
 }
 
 function buildMissingReason(
@@ -229,6 +343,9 @@ function makeMissingAdapterResult(
     license: adapter.license,
     licenseTier: adapter.licenseTier,
     available: false,
+    resolutionTier: 'missing',
+    outcome: 'skipped',
+    coverageSlot: adapter.coverageSlot,
     executionClass: adapter.executionClass,
     importance,
     applicable: true,
@@ -352,12 +469,21 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             const firstEv = item.evidence?.[0];
             const relPath = (firstEv?.file ?? item.file ?? item.path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
             if (isPathIgnored(relPath, config.ignore)) continue;
+            if (/\.(md|mdx|txt|rst)$/i.test(relPath)) continue;
+            const ruleId = item.ruleId ?? 'shipcheck-rule';
+            if (
+              graph.surfaces.cliPackage.active &&
+              !graph.surfaces.publicWeb.active &&
+              (ruleId === 'observability/no-error-monitoring' ||
+                ruleId === 'reliability/missing-health-endpoint')
+            ) {
+              continue;
+            }
             if (diffScoped && relPath !== '.' && !graph.targetFiles.includes(relPath)) {
               continue;
             }
             const line = firstEv?.line ?? item.line ?? 1;
             const endLine = firstEv?.endLine ?? item.endLine;
-            const ruleId = item.ruleId ?? 'shipcheck-rule';
             const confRaw = item.confidence;
             const confidence =
               typeof confRaw === 'number'
@@ -490,6 +616,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         'dir',
         graph.rootDir,
         '--no-banner',
+        '--redact=100',
         '--report-format',
         'json',
         '--report-path',
@@ -1159,14 +1286,53 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         );
       }
 
+      const cfg = resolveOpengrepConfig(graph, config, options);
+      if (!cfg.configArg) {
+        return {
+          adapterId: 'opengrep',
+          findings: [],
+          unverifiedChecks: [
+            {
+              id: 'UNV-ADAPTER-OPENGREP',
+              check: 'Opengrep (Security & Secrets)',
+              category: 'Security & Secrets',
+              reason: cfg.blockedReason ?? 'Opengrep requires an explicit --config ruleset.',
+              howToVerify: 'Pass --opengrep-config <path-to-rules-or-pack> or add .opengrep.yml.',
+              source: 'adapter:opengrep',
+            },
+          ],
+          status: {
+            id: 'opengrep',
+            name: adapter.name,
+            binary: adapter.binary,
+            license: adapter.license,
+            licenseTier: adapter.licenseTier,
+            category: adapter.category,
+            emitsCategories: adapter.emitsCategories,
+            assessedCategories: [],
+            available: true,
+            resolvedPath: resolved.command,
+            resolutionTier: resolved.viaFallback ? 'fallback' : 'local',
+            outcome: 'skipped',
+            coverageSlot: 'sast-taint',
+            executionClass: 'static-read',
+            importance: 'optional',
+            applicable: true,
+            ran: false,
+            skippedReason: cfg.blockedReason,
+          },
+        };
+      }
+
       const targets =
         graph.targetFiles.length > 0 && graph.targetFiles.length < 150
           ? graph.targetFiles
           : ['.'];
+      const excludeArgs = collectIgnoreExcludes(config).flatMap((ex) => ['--exclude', ex]);
 
       const res = await execBinary(
         resolved.command,
-        [...resolved.prefixArgs, 'scan', '--json', '--quiet', ...targets],
+        [...resolved.prefixArgs, 'scan', '--config', cfg.configArg, '--json', '--quiet', ...excludeArgs, ...targets],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1423,7 +1589,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
 
       const res = await execBinary(
         resolved.command,
-        [...resolved.prefixArgs, 'scan', '--format', 'json', '-r', '.'],
+        [...resolved.prefixArgs, 'scan', 'source', '--format', 'json', '-r', '.'],
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1548,9 +1714,21 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         );
       }
 
+      const skipDirs = collectIgnoreExcludes(config).filter((e) => !e.includes('*'));
+      const trivyArgs = [
+        ...resolved.prefixArgs,
+        'fs',
+        '--format',
+        'json',
+        '--quiet',
+        '--scanners',
+        'vuln,misconfig',
+        ...(skipDirs.length > 0 ? ['--skip-dirs', skipDirs.join(',')] : []),
+        '.',
+      ];
       const res = await execBinary(
         resolved.command,
-        [...resolved.prefixArgs, 'fs', '--format', 'json', '--quiet', '--scanners', 'vuln,misconfig', '.'],
+        trivyArgs,
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -1678,6 +1856,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     id: 'osv-native',
     name: 'OSV.dev (native)',
     binary: 'osv-native',
+    builtin: true,
+    coverageSlot: 'sca-lockfile',
     license: 'MIT',
     licenseTier: 'permissive',
     executionClass: 'network-probe',
@@ -1685,17 +1865,21 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 60000,
     category: 'Security & Secrets',
     emitsCategories: ['Security & Secrets'],
-    installHint: 'No installation required — uses the public OSV.dev batch API (https://api.osv.dev/v1/querybatch).',
+    installHint: 'Built-in two-step OSV.dev lookup (querybatch + vulns/{id} CVSS hydration); requires network access unless --offline.',
     isApplicable: (graph) =>
       graph.allFiles.some((f) =>
         /package-lock\.json|package\.json|pnpm-lock\.ya?ml|yarn\.lock|requirements\.txt|pyproject\.toml|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
       ),
     isRequired: () => false,
-    run: async (graph, config, options) => {
+    run: async (graph, _config, options) => {
       const adapter = getAdapter('osv-native');
+      const startedAt = Date.now();
       const result = await scanOsvNative(graph, {
         fetchImpl: globalThis.fetch,
+        offline: options.offline,
+        includeDev: options.includeDev,
       });
+      const durationMs = Date.now() - startedAt;
 
       const findings: Finding[] = result.findings.map((f) => ({
         ...f,
@@ -1703,13 +1887,34 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         detectedBy: ['osv-native'],
       }));
 
-      const ranOk = true; // native scanner always completes (network errors are swallowed)
+      const ranOk = result.status === 'ok';
       const assessedCategories = ranOk ? ['Security & Secrets'] : [];
+      const failureReason =
+        result.error ??
+        (result.status === 'offline'
+          ? 'OSV.dev API unreachable or --offline enabled.'
+          : 'OSV.dev native scanner failed.');
+
+      const unverifiedChecks: UnverifiedCheck[] = ranOk
+        ? []
+        : [
+            {
+              id: 'UNV-ADAPTER-OSV-NATIVE',
+              check: 'OSV.dev Native Dependency CVE Lookup',
+              category: 'Security & Secrets',
+              reason: failureReason,
+              howToVerify:
+                result.status === 'offline'
+                  ? 'Run online without --offline, or install osv-scanner for local DB scanning.'
+                  : 'Retry scan or install osv-scanner to verify dependency advisories.',
+              source: 'adapter:osv-native',
+            },
+          ];
 
       return {
         adapterId: 'osv-native',
         findings,
-        unverifiedChecks: [],
+        unverifiedChecks,
         status: {
           id: 'osv-native',
           name: 'OSV.dev (native)',
@@ -1719,16 +1924,17 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories,
-          available: true,
-          resolvedPath: undefined,
+          available: result.status !== 'offline',
+          resolutionTier: 'builtin',
+          outcome: result.status === 'error' ? 'failed' : result.status,
+          coverageSlot: 'sca-lockfile',
+          resolvedPath: 'builtin://osv-dev',
           executionClass: 'network-probe',
           importance: 'recommended',
           applicable: true,
           ran: ranOk,
-          skippedReason: ranOk
-            ? undefined
-            : 'OSV.dev native scanner did not produce results.',
-          durationMs: 0,
+          skippedReason: ranOk ? undefined : failureReason,
+          durationMs,
           findingsCount: findings.length,
         },
       };
@@ -2165,8 +2371,10 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
   },
   {
     id: 'mcp-scan',
-    name: 'mcp-scan',
-    binary: 'mcp-scan',
+    name: 'snyk-agent-scan (mcp-scan)',
+    binary: 'snyk-agent-scan',
+    altBinaries: ['snyk-agent-scan', 'mcp-scan'],
+    coverageSlot: 'mcp-security',
     license: 'Apache-2.0',
     licenseTier: 'permissive',
     executionClass: 'static-read',
@@ -2174,14 +2382,19 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 30000,
     category: 'MCP & Tool Boundaries',
     emitsCategories: ['MCP & Tool Boundaries'],
-    installHint: 'Install mcp-scan (`uv tool install mcp-scan` or `pip install mcp-scan`) or run via `uvx mcp-scan`',
+    installHint: 'Install snyk-agent-scan (`uv tool install snyk-agent-scan`) or legacy mcp-scan (`pip install mcp-scan`)',
     isApplicable: (graph) =>
       graph.surfaces.mcp.active &&
       Boolean(graph.manifests.mcpJson || graph.allFiles.some((f) => /(^|\/)\.?mcp\.json$/i.test(f))),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('mcp-scan');
-      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, allowFallback, resolvedBinaryName } = await resolveAdapterExec(
+        adapter,
+        graph,
+        config,
+        options
+      );
 
       if (!resolved) {
         return makeMissingAdapterResult(
@@ -2190,15 +2403,22 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           buildMissingReason(
             adapter,
             allowFallback,
-            'MCP manifest detected, but mcp-scan binary is not installed.'
+            'MCP manifest detected, but snyk-agent-scan (mcp-scan) binary is not installed.'
           )
         );
       }
 
       const mcpFile = graph.allFiles.find((f) => /(^|\/)\.?mcp\.json$/i.test(f)) ?? '.mcp.json';
+      const isLegacyMcpScan =
+        resolvedBinaryName === 'mcp-scan' ||
+        /mcp-scan/i.test(resolved.command) ||
+        resolved.prefixArgs.some((a) => /mcp-scan/i.test(a));
+      const invokeArgs = isLegacyMcpScan
+        ? [...resolved.prefixArgs, 'scan', '--json', mcpFile]
+        : [...resolved.prefixArgs, '--json', mcpFile];
       const res = await execBinary(
         resolved.command,
-        [...resolved.prefixArgs, 'scan', '--json', mcpFile],
+        invokeArgs,
         graph.rootDir,
         getTimeout(adapter, config)
       );
@@ -2295,14 +2515,17 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         unverifiedChecks: [],
         status: {
           id: 'mcp-scan',
-          name: 'mcp-scan',
-          binary: 'mcp-scan',
+          name: adapter.name,
+          binary: resolvedBinaryName ?? adapter.binary,
           license: adapter.license,
           licenseTier: adapter.licenseTier,
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: ranOk ? ['MCP & Tool Boundaries'] : [],
           available: ranOk ? true : !resolved.viaFallback,
+          resolutionTier: resolved.viaFallback ? 'fallback' : 'local',
+          outcome: ranOk ? 'ok' : 'failed',
+          coverageSlot: 'mcp-security',
           resolvedPath: resolved.command,
           executionClass: 'static-read',
           importance: 'optional',
@@ -2310,7 +2533,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           ran: ranOk,
           skippedReason: ranOk
             ? undefined
-            : buildFailureSkippedReason(adapter, resolved, res, 'mcp-scan did not produce valid JSON output'),
+            : buildFailureSkippedReason(adapter, resolved, res, `${adapter.name} did not produce valid JSON output`),
           durationMs: res.durationMs,
           findingsCount: findings.length,
         },
@@ -2576,8 +2799,9 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
   },
   {
     id: 'garak',
-    name: 'Garak',
+    name: 'Garak (hitlog parser)',
     binary: 'garak',
+    coverageSlot: 'ai-eval',
     license: 'Apache-2.0',
     licenseTier: 'permissive',
     executionClass: 'network-probe',
@@ -2585,14 +2809,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     defaultTimeoutMs: 120000,
     category: 'AI Cost & Agent Safety',
     emitsCategories: ['AI Cost & Agent Safety'],
-    installHint: 'Install garak (`pip install garak` or `uv tool install garak`) or run via `uvx garak`',
+    installHint: 'Generates .hitlog.jsonl externally (`pip install garak`); BerryCheck parses existing hitlog artifacts.',
     isApplicable: (graph) =>
       graph.surfaces.aiLlm.active &&
       graph.allFiles.some((f) => f.endsWith('.hitlog.jsonl')),
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('garak');
-      const { resolved } = await resolveAdapterExec(adapter, graph, config, options);
+      const { resolved, resolutionTier } = await resolveAdapterExec(adapter, graph, config, options);
       const hitlogs = graph.allFiles.filter((f) => f.endsWith('.hitlog.jsonl'));
       const findings: Finding[] = [];
 
@@ -2614,6 +2838,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             dedupKey: '',
             detectedBy: ['garak'],
             remediation: 'Review Garak hitlog probes and add input/output guardrails before release.',
+            cwe: 'CWE-1427',
+            owasp: ['LLM01:2025'],
           });
         }
       }
@@ -2624,20 +2850,263 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         unverifiedChecks: [],
         status: {
           id: 'garak',
-          name: 'Garak',
+          name: adapter.name,
           binary: 'garak',
           license: adapter.license,
           licenseTier: adapter.licenseTier,
           category: adapter.category,
           emitsCategories: adapter.emitsCategories,
           assessedCategories: hitlogs.length > 0 ? ['AI Cost & Agent Safety'] : [],
-          available: Boolean(resolved),
+          available: hitlogs.length > 0 || Boolean(resolved),
+          resolutionTier: hitlogs.length > 0 ? 'builtin' : resolutionTier,
+          outcome: hitlogs.length > 0 ? 'ok' : 'skipped',
+          coverageSlot: 'ai-eval',
           resolvedPath: resolved?.command,
           executionClass: 'network-probe',
           importance: 'optional',
           applicable: hitlogs.length > 0,
           ran: hitlogs.length > 0,
-          skippedReason: hitlogs.length === 0 ? 'No .hitlog.jsonl artifact present' : undefined,
+          skippedReason: hitlogs.length === 0 ? 'No .hitlog.jsonl artifact present (parser-only adapter)' : undefined,
+          findingsCount: findings.length,
+        },
+      };
+    },
+  },
+  {
+    id: 'agents-shipgate',
+    name: 'agents-shipgate',
+    binary: 'agents-shipgate',
+    coverageSlot: 'mcp-security',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 30000,
+    category: 'MCP & Tool Boundaries',
+    emitsCategories: ['MCP & Tool Boundaries', 'Security & Secrets'],
+    installHint: 'Install agents-shipgate (`uv tool install agents-shipgate` or `pip install agents-shipgate`)',
+    isApplicable: (graph) =>
+      graph.surfaces.mcp.active ||
+      graph.allFiles.some((f) => /(?:^|\/)(?:\.?mcp\.json|server\.json|openapi\.(?:ya?ml|json))$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('agents-shipgate');
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
+      if (!resolved) {
+        return makeMissingAdapterResult(
+          adapter,
+          'optional',
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'MCP or OpenAPI contract detected, but agents-shipgate binary is not installed.'
+          )
+        );
+      }
+
+      const res = await execBinary(
+        resolved.command,
+        [...resolved.prefixArgs, 'scan', '--json', '.'],
+        graph.rootDir,
+        getTimeout(adapter, config)
+      );
+      const findings: Finding[] = [];
+      let parsedOk = false;
+
+      if (res.stdout.trim()) {
+        try {
+          const parsed = JSON.parse(res.stdout) as {
+            findings?: Array<{
+              id?: string;
+              ruleId?: string;
+              title?: string;
+              message?: string;
+              description?: string;
+              severity?: string;
+              file?: string;
+              path?: string;
+              line?: number;
+              remediation?: string;
+            }>;
+            issues?: Array<{
+              id?: string;
+              code?: string;
+              title?: string;
+              message?: string;
+              severity?: string;
+              file?: string;
+              line?: number;
+              remediation?: string;
+            }>;
+          };
+          parsedOk = true;
+          const items = [...(parsed.findings ?? []), ...(parsed.issues ?? [])];
+          for (const item of items) {
+            const relPath = (item.file ?? (item as { path?: string }).path ?? '.').replace(/\\/g, '/').replace(/^\.\//, '');
+            if (isPathIgnored(relPath, config.ignore)) continue;
+            const code = (item as { ruleId?: string; code?: string }).ruleId ?? (item as { code?: string }).code ?? item.id ?? 'SHIPGATE';
+            const sevRaw = (item.severity ?? 'high').toLowerCase();
+            const severity: Severity =
+              sevRaw === 'critical' ? 'critical' : sevRaw === 'medium' ? 'medium' : sevRaw === 'low' ? 'low' : 'high';
+            const line = item.line ?? 1;
+            findings.push({
+              id: `SHIPGATE-${code}-${relPath}:${line}`,
+              ruleId: `agents-shipgate:${code}`,
+              title: item.title ?? item.message ?? `Agent/MCP gate issue (${code})`,
+              description: (item as { description?: string }).description ?? item.message ?? `agents-shipgate flagged ${code}.`,
+              category: 'MCP & Tool Boundaries',
+              severity,
+              confidence: 0.9,
+              path: relPath || '.',
+              line,
+              findingClass: `mcp:${code}`,
+              dedupKey: '',
+              detectedBy: ['agents-shipgate'],
+              remediation: item.remediation ?? 'Review tool manifest permissions, schemas, and auth bindings.',
+            });
+          }
+        } catch {
+          // ignore malformed JSON
+        }
+      }
+
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      return {
+        adapterId: 'agents-shipgate',
+        findings,
+        unverifiedChecks: [],
+        status: {
+          id: 'agents-shipgate',
+          name: adapter.name,
+          binary: adapter.binary,
+          license: adapter.license,
+          licenseTier: adapter.licenseTier,
+          category: adapter.category,
+          emitsCategories: adapter.emitsCategories,
+          assessedCategories: ranOk ? ['MCP & Tool Boundaries'] : [],
+          available: ranOk ? true : !resolved.viaFallback,
+          resolutionTier: resolved.viaFallback ? 'fallback' : 'local',
+          outcome: ranOk ? 'ok' : 'failed',
+          coverageSlot: 'mcp-security',
+          resolvedPath: resolved.command,
+          executionClass: 'static-read',
+          importance: 'optional',
+          applicable: true,
+          ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'agents-shipgate did not produce valid JSON output'),
+          durationMs: res.durationMs,
+          findingsCount: findings.length,
+        },
+      };
+    },
+  },
+  {
+    id: 'cargo-audit',
+    name: 'cargo-audit',
+    binary: 'cargo-audit',
+    coverageSlot: 'sca-lockfile',
+    license: 'MIT OR Apache-2.0',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 35000,
+    category: 'Security & Secrets',
+    emitsCategories: ['Security & Secrets'],
+    installHint: 'Install cargo-audit (`cargo install cargo-audit --locked`)',
+    isApplicable: (graph) =>
+      graph.languages.includes('rust') &&
+      graph.allFiles.some((f) => /(^|\/)Cargo\.lock$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('cargo-audit');
+      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
+      if (!resolved) {
+        return makeMissingAdapterResult(
+          adapter,
+          'recommended',
+          buildMissingReason(
+            adapter,
+            allowFallback,
+            'Rust Cargo.lock detected, but cargo-audit binary is missing.'
+          )
+        );
+      }
+
+      const res = await execBinary(
+        resolved.command,
+        [...resolved.prefixArgs, 'audit', '--json'],
+        graph.rootDir,
+        getTimeout(adapter, config)
+      );
+      const findings: Finding[] = [];
+      const lockFile = graph.allFiles.find((f) => /(^|\/)Cargo\.lock$/i.test(f)) ?? 'Cargo.lock';
+      let parsedOk = false;
+
+      if (res.stdout.trim()) {
+        try {
+          const parsed = JSON.parse(res.stdout) as {
+            vulnerabilities?: {
+              list?: Array<{
+                advisory?: { id?: string; title?: string; description?: string; cvss?: string };
+                package?: { name?: string; version?: string };
+                versions?: { patched?: string[] };
+              }>;
+            };
+          };
+          parsedOk = true;
+          for (const item of parsed.vulnerabilities?.list ?? []) {
+            const vulnId = item.advisory?.id ?? 'RUSTSEC';
+            const pkgName = item.package?.name ?? 'crate';
+            const pkgVer = item.package?.version ?? '';
+            const patched = item.versions?.patched ?? [];
+            findings.push({
+              id: `CARGOAUDIT-${vulnId}-${pkgName}`,
+              ruleId: `cargo-audit:${vulnId}`,
+              title: `${vulnId}: ${pkgName}@${pkgVer}${item.advisory?.title ? ` (${item.advisory.title})` : ''}`,
+              description: item.advisory?.description?.slice(0, 220) ?? `RustSec advisory ${vulnId} in ${pkgName}.`,
+              category: 'Security & Secrets',
+              severity: 'high',
+              confidence: 0.94,
+              path: lockFile,
+              line: 1,
+              findingClass: `cve:${vulnId}`,
+              rootCauseKey: `cve:${pkgName}@${pkgVer}:${lockFile}`,
+              dedupKey: '',
+              detectedBy: ['cargo-audit'],
+              remediation: patched.length > 0 ? `Upgrade ${pkgName} to ${patched[0]}.` : `Review RustSec advisory ${vulnId} for ${pkgName}.`,
+            });
+          }
+        } catch {
+          // ignore malformed JSON
+        }
+      }
+
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      return {
+        adapterId: 'cargo-audit',
+        findings,
+        unverifiedChecks: [],
+        status: {
+          id: 'cargo-audit',
+          name: adapter.name,
+          binary: adapter.binary,
+          license: adapter.license,
+          licenseTier: adapter.licenseTier,
+          category: adapter.category,
+          emitsCategories: adapter.emitsCategories,
+          assessedCategories: ranOk ? ['Security & Secrets'] : [],
+          available: ranOk ? true : !resolved.viaFallback,
+          resolvedPath: resolved.command,
+          executionClass: 'static-read',
+          importance: 'recommended',
+          applicable: true,
+          ran: ranOk,
+          skippedReason: ranOk
+            ? undefined
+            : buildFailureSkippedReason(adapter, resolved, res, 'cargo-audit did not produce valid JSON output'),
+          durationMs: res.durationMs,
           findingsCount: findings.length,
         },
       };
@@ -2680,13 +3149,21 @@ function shouldSuppressMissingUnverified(
 
   // Lockfile CVE slot: don't nag about osv-scanner or trivy if primary lockfile auditors already covered the repo
   if (adapter.id === 'osv-scanner') {
-    const unhandledLockfile = graph.allFiles.some((f) => /yarn\.lock|Cargo\.lock/i.test(f));
+    const unhandledLockfile =
+      graph.allFiles.some((f) => /yarn\.lock/i.test(f)) ||
+      (graph.allFiles.some((f) => /Cargo\.lock/i.test(f)) && !ranIds.has('cargo-audit'));
     const coveredNpm = !graph.allFiles.includes('package-lock.json') || ranIds.has('npm-audit');
     const coveredPnpm = !graph.allFiles.includes('pnpm-lock.yaml') || ranIds.has('pnpm-audit');
     const coveredPy = !graph.languages.includes('python') || ranIds.has('pip-audit');
     const coveredGo = !graph.languages.includes('go') || ranIds.has('govulncheck');
     const coveredByNative = ranIds.has('osv-native');
     if ((!unhandledLockfile && coveredNpm && coveredPnpm && coveredPy && coveredGo) || coveredByNative) {
+      return true;
+    }
+  }
+
+  if (adapter.id === 'cargo-audit') {
+    if (ranIds.has('osv-native') || ranIds.has('osv-scanner') || ranIds.has('trivy')) {
       return true;
     }
   }
@@ -2699,30 +3176,28 @@ function shouldSuppressMissingUnverified(
       ranIds.has('pnpm-audit') ||
       ranIds.has('pip-audit') ||
       ranIds.has('govulncheck') ||
+      ranIds.has('cargo-audit') ||
       ranIds.has('osv-native')
     ) {
       return true;
     }
   }
 
-  // SAST slot: don't spam both opengrep and semgrep, or when primary language SAST already ran
+  // SAST taint slot: do NOT suppress opengrep merely because ai-shipcheck ran on JS/TS
+  // (js-readiness !== sast-taint). Only suppress when another taint SAST engine actually ran.
   if (adapter.id === 'semgrep') {
     if (ranIds.has('opengrep')) return true;
-    // Semgrep is optional local-BYO; prefer opengrep in OSS/standard hints
+    // Semgrep is opt-in local-BYO; prefer opengrep in OSS/standard hints
     return true;
   }
 
   if (adapter.id === 'opengrep') {
-    const coveredJs = !(graph.languages.includes('typescript') || graph.languages.includes('javascript')) || ranIds.has('ai-shipcheck');
-    const coveredPy = !graph.languages.includes('python') || ranIds.has('ruff');
-    const coveredGo = !graph.languages.includes('go') || ranIds.has('gosec');
-    if (coveredJs && coveredPy && coveredGo) {
-      return true;
-    }
+    if (ranIds.has('semgrep')) return true;
+    return false;
   }
 
-  // Bearer & mcp-scan are optional depth enhancers — listed in adapters status & doctor, not blocking unverifiedChecks
-  if (adapter.id === 'bearer' || adapter.id === 'mcp-scan') {
+  // Bearer (legacy Cycode ELv2 opt-in) & snyk-agent-scan/mcp-scan/agents-shipgate are optional enhancers
+  if (adapter.id === 'bearer' || adapter.id === 'mcp-scan' || adapter.id === 'agents-shipgate') {
     return true;
   }
 
@@ -2838,13 +3313,129 @@ export async function runExternalAdapters(
   return { findings, unverifiedChecks, statuses };
 }
 
-export async function inspectAllAdapters(graph: CapabilityGraph): Promise<AdapterStatus[]> {
+export async function inspectAllAdapters(
+  graph: CapabilityGraph,
+  config?: BerryConfig,
+  options?: Partial<CliOptions>
+): Promise<AdapterStatus[]> {
+  const effectiveConfig: BerryConfig = config ?? {
+    version: '1',
+    failOn: 'high',
+    strict: false,
+    licensePolicy: 'local-byo',
+    allowNpx: true,
+    ignore: [],
+    timeouts: {},
+    adapters: {},
+  };
+  const licensePolicy: LicensePolicy = options?.ossOnly
+    ? 'oss-only'
+    : effectiveConfig.licensePolicy ?? 'local-byo';
+  const allowFallback =
+    options?.allowNpx === false
+      ? false
+      : Boolean((options?.allowNpx ?? true) && effectiveConfig.allowNpx !== false);
+
   return Promise.all(
     ADAPTER_REGISTRY.map(async (adapter) => {
-      const resolved = resolveBinary(adapter.binary, graph.rootDir);
-      const version = resolved ? await probeVersion(resolved, graph.rootDir) : undefined;
-      const applicable = adapter.isApplicable(graph);
+      const requiredSurface = adapterRequiresSurface(adapter);
+      const stackApplicable =
+        adapter.isApplicable(graph) &&
+        (!requiredSurface || graph.surfaces[requiredSurface].active);
+      const disabledByConfig = effectiveConfig.adapters?.[adapter.id] === false;
+      const blockedByLicense = !isAllowedByLicensePolicy(adapter.licenseTier, licensePolicy);
+      const applicable = stackApplicable && !disabledByConfig && !blockedByLicense;
       const required = adapter.isRequired ? adapter.isRequired(graph) : false;
+
+      let resolutionTier: ResolutionTier = 'missing';
+      let resolvedPath: string | undefined;
+      let version: string | undefined;
+      let outcome: AdapterStatus['outcome'] = 'skipped';
+
+      if (adapter.builtin) {
+        resolutionTier = 'builtin';
+        resolvedPath = 'builtin://osv-dev';
+        outcome = options?.offline ? 'offline' : 'ok';
+      } else {
+        const meta = getCatalogMeta(adapter);
+        const candidates =
+          adapter.altBinaries && adapter.altBinaries.length > 0
+            ? adapter.altBinaries
+            : [adapter.binary];
+
+        // Tier 1: local PATH / project binaries
+        for (const binName of candidates) {
+          const local = resolveBinary(binName, graph.rootDir, { allowFallback: false });
+          const localPath = typeof local === 'string' ? local : local?.command;
+          if (localPath) {
+            resolvedPath = localPath;
+            resolutionTier = 'local';
+            break;
+          }
+        }
+
+        // Tier 2: verified binary cache (read-only probe, never downloads in doctor)
+        if (!resolvedPath) {
+          const pin = binaryPinFor(adapter.id);
+          if (pin) {
+            const cached = await resolveCachedBinary(pin, {
+              offline: true,
+              noDownload: true,
+            });
+            if (cached) {
+              resolvedPath = cached;
+              resolutionTier = 'cache';
+            }
+          }
+        }
+
+        // Tier 3: npx / uvx / pipx / go run fallback runtime
+        if (!resolvedPath && allowFallback && meta.npxCommand) {
+          const fb = resolveBinary(adapter.binary, graph.rootDir, {
+            allowFallback: true,
+            npxCommand: meta.npxCommand,
+            fallbackCommands: meta.fallbackCommands,
+          });
+          if (fb && typeof fb !== 'string' && fb.viaFallback) {
+            resolvedPath = fb.runnerCommand ?? fb.command;
+            resolutionTier = 'fallback';
+          }
+        }
+
+        if (resolutionTier === 'local' || resolutionTier === 'cache') {
+          if (resolvedPath) {
+            version = await probeVersion(resolvedPath, graph.rootDir);
+          }
+          outcome = 'ok';
+        } else if (resolutionTier === 'fallback') {
+          outcome = 'ok';
+        }
+      }
+
+      const available =
+        resolutionTier === 'builtin'
+          ? !options?.offline
+          : resolutionTier !== 'missing';
+
+      let skippedReason: string | undefined;
+      if (disabledByConfig) {
+        skippedReason = 'Disabled in config';
+      } else if (blockedByLicense && stackApplicable) {
+        skippedReason = `Skipped under --oss-only policy (${adapter.license})`;
+      } else if (!stackApplicable) {
+        skippedReason = 'Not applicable to repo stack';
+      } else if (adapter.builtin && options?.offline) {
+        skippedReason = 'Skipped in --offline mode';
+      } else if (
+        adapter.id === 'opengrep' &&
+        options?.ossOnly &&
+        !options?.opengrepConfig &&
+        !effectiveConfig.opengrepConfig &&
+        !resolveBundledOpengrepRules()
+      ) {
+        skippedReason = 'Requires --opengrep-config under --oss-only';
+      }
+
       return {
         id: adapter.id,
         name: adapter.name,
@@ -2853,13 +3444,17 @@ export async function inspectAllAdapters(graph: CapabilityGraph): Promise<Adapte
         licenseTier: adapter.licenseTier,
         category: adapter.category,
         emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
-        available: Boolean(resolved),
-        resolvedPath: resolved ?? undefined,
+        coverageSlot: adapter.coverageSlot,
+        available,
+        resolutionTier,
+        outcome,
+        resolvedPath,
         version,
         executionClass: adapter.executionClass,
         importance: required ? 'required' : applicable ? 'recommended' : 'optional',
         applicable,
         ran: false,
+        skippedReason,
       };
     })
   );

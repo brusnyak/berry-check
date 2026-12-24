@@ -10,9 +10,11 @@ import { runExternalAdapters } from './adapters/registry.ts';
 import { runNativeAnalyzers } from './analyzers/index.ts';
 import { generateAuditPack, runAiReview } from './auditPack.ts';
 import { loadConfig } from './config.ts';
-import { buildCapabilityGraph } from './context.ts';
+import { buildCapabilityGraph, isPathIgnored } from './context.ts';
 import { deduplicateFindings, deduplicateUnverified } from './dedup.ts';
 import { evaluateGate } from './gate.ts';
+import { verifyPlanContract } from './plan.ts';
+import { applySuppressions, loadBaselineSet, writeBaselineFile } from './suppressions.ts';
 import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
 export const BERRYCHECK_VERSION = (() => {
@@ -36,11 +38,23 @@ export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
 export { runDoctor, formatDoctorPretty } from './doctor.ts';
 export { initConfigFile, loadConfig } from './config.ts';
 export {
+  deriveRootCauseKey,
+  formatAgentReport,
   formatPrettyReport,
   formatJsonReport,
   formatMarkdownReport,
   formatSarifReport,
+  groupFindingsByRootCause,
 } from './reporters.ts';
+export {
+  PLAN_CONTRACT_REL_PATH,
+  buildPlanContractFromSpec,
+  formatPlanContractPretty,
+  runPlanGate,
+  verifyPlanContract,
+} from './plan.ts';
+export { handleMcpRequest, resolveSafeWorkspacePath, startMcpStdioServer } from './mcpServer.ts';
+export { initWorkflows, type AgentTarget, type WorkflowInitOptions, type WorkflowInitResult } from './workflowInit.ts';
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {
   const startedAt = Date.now();
@@ -68,10 +82,19 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     ...nativeRes.findings,
   ]);
   const disabledRules = new Set(config.rules?.disable ?? []);
-  const findings =
+  const ruleFilteredFindings =
     disabledRules.size > 0
       ? dedupedFindings.filter((f) => !disabledRules.has(f.ruleId))
       : dedupedFindings;
+  const baselineSet = loadBaselineSet(rootDir, options.baselinePath);
+  const { active: findings, suppressedCount } = applySuppressions(
+    graph,
+    ruleFilteredFindings,
+    baselineSet
+  );
+  if (options.writeBaselinePath !== undefined) {
+    writeBaselineFile(rootDir, ruleFilteredFindings, options.writeBaselinePath || undefined);
+  }
   const unverifiedChecks = deduplicateUnverified([
     ...externalRes.unverifiedChecks,
     ...nativeRes.unverifiedChecks,
@@ -173,6 +196,13 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     }
   }
 
+  const planConformance = verifyPlanContract(
+    rootDir,
+    filteredFindings,
+    filteredUnverified,
+    filteredStatuses
+  );
+
   return {
     tool: 'berry-check',
     version: BERRYCHECK_VERSION,
@@ -204,11 +234,202 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       unverifiedCount: filteredUnverified.length,
       runtimeRemindersCount: filteredReminders.length,
       deduplicatedCount,
+      ...(suppressedCount > 0 ? { suppressedCount } : {}),
     },
     findings: filteredFindings,
     unverifiedChecks: filteredUnverified,
     runtimeReminders: filteredReminders,
+    planContract: planConformance
+      ? {
+          path: planConformance.path,
+          satisfied: planConformance.satisfied,
+          violated: planConformance.violated,
+          unverified: planConformance.unverified,
+          invariants: planConformance.invariants,
+        }
+      : undefined,
     auditPackPath,
     aiReview,
+  };
+}
+
+function confinePathToWorkspace(
+  rootReal: string,
+  requested: string
+): { absPath: string; relPath: string } {
+  const candidate = path.isAbsolute(requested)
+    ? path.resolve(requested)
+    : path.resolve(rootReal, requested);
+
+  let probe = candidate;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+
+  const realBase = fs.existsSync(probe) ? fs.realpathSync(probe) : probe;
+  const tail = path.relative(probe, candidate);
+  const realCandidate = tail ? path.resolve(realBase, tail) : realBase;
+
+  if (realCandidate !== rootReal && !realCandidate.startsWith(rootReal + path.sep)) {
+    throw new Error(`Access denied: path "${requested}" escapes workspace root.`);
+  }
+
+  const relPath = path.relative(rootReal, realCandidate).replace(/\\/g, '/');
+  return { absPath: realCandidate, relPath };
+}
+
+export async function runCheckFiles(
+  rootDirInput: string,
+  files: string[],
+  options: Partial<CliOptions> = {}
+): Promise<ScanReport> {
+  const startedAt = Date.now();
+  const rootReal = fs.realpathSync(path.resolve(rootDirInput));
+  const { config, error } = loadConfig(rootReal);
+  if (error) {
+    throw new Error(error);
+  }
+
+  const failOn = options.failOn ?? config.failOn ?? 'high';
+  const strict = Boolean(options.strict || config.strict);
+  const licensePolicy: LicensePolicy = options.ossOnly
+    ? 'oss-only'
+    : config.licensePolicy ?? 'local-byo';
+
+  const requestedRel: string[] = [];
+  for (const rawFile of files) {
+    const trimmed = rawFile.trim();
+    if (!trimmed) continue;
+    const { absPath, relPath } = confinePathToWorkspace(rootReal, trimmed);
+    if (!relPath || relPath === '.') continue;
+    if (isPathIgnored(relPath, config.ignore ?? [])) continue;
+    if (fs.existsSync(absPath) && fs.statSync(absPath).isFile()) {
+      if (!requestedRel.includes(relPath)) {
+        requestedRel.push(relPath);
+      }
+    }
+  }
+
+  const graph = await buildCapabilityGraph(rootReal, 'diff', config, requestedRel);
+  const activeSurfaces = {} as Record<SurfaceName, string[]>;
+  for (const [k, v] of Object.entries(graph.surfaces)) {
+    activeSurfaces[k as SurfaceName] = v.active ? v.evidence : [];
+  }
+
+  if (requestedRel.length === 0) {
+    return {
+      tool: 'berry-check',
+      version: BERRYCHECK_VERSION,
+      timestamp: new Date().toISOString(),
+      durationMs: Date.now() - startedAt,
+      targetDir: rootReal,
+      scope: 'diff',
+      failOn,
+      strict,
+      licensePolicy,
+      verdict: 'GO',
+      exitCode: 0,
+      capabilities: {
+        isGitRepo: graph.isGitRepo,
+        languages: graph.languages,
+        frameworks: graph.frameworks,
+        packageManagers: graph.packageManagers,
+        ci: graph.ci ?? undefined,
+        activeSurfaces,
+        filesScanned: 0,
+      },
+      categories: [],
+      adapters: [],
+      summary: {
+        totalFindings: 0,
+        bySeverity: { critical: 0, high: 0, medium: 0, low: 0, warning: 0 },
+        blockingCount: 0,
+        warningCount: 0,
+        unverifiedCount: 0,
+        runtimeRemindersCount: 0,
+        deduplicatedCount: 0,
+      },
+      findings: [],
+      unverifiedChecks: [],
+      runtimeReminders: [],
+    };
+  }
+
+  const nativeRes = runNativeAnalyzers(graph, config, 'diff');
+  const requestedSet = new Set(requestedRel);
+
+  // Retain findings directly on edited files OR cross-file findings whose taint/evidence touches an edited file
+  const scopedRawFindings = nativeRes.findings.filter(
+    (f) =>
+      requestedSet.has(f.path) ||
+      Boolean(f.evidenceChain?.some((step) => requestedRel.some((rel) => step.includes(rel))))
+  );
+
+  const { findings: dedupedFindings, deduplicatedCount } = deduplicateFindings(scopedRawFindings);
+  const disabledRules = new Set(config.rules?.disable ?? []);
+  const ruleFilteredFindings =
+    disabledRules.size > 0
+      ? dedupedFindings.filter((f) => !disabledRules.has(f.ruleId))
+      : dedupedFindings;
+  const baselineSet = loadBaselineSet(rootReal, options.baselinePath);
+  const { active: findings, suppressedCount } = applySuppressions(
+    graph,
+    ruleFilteredFindings,
+    baselineSet
+  );
+
+  const gate = evaluateGate(findings, [], failOn, strict, graph, [], {
+    nativeAssessedCategories: nativeRes.assessedCategories,
+  });
+
+  const planConformance = verifyPlanContract(rootReal, findings, [], []);
+
+  return {
+    tool: 'berry-check',
+    version: BERRYCHECK_VERSION,
+    timestamp: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+    targetDir: rootReal,
+    scope: 'diff',
+    failOn,
+    strict,
+    licensePolicy,
+    verdict: gate.verdict,
+    exitCode: gate.exitCode,
+    capabilities: {
+      isGitRepo: graph.isGitRepo,
+      languages: graph.languages,
+      frameworks: graph.frameworks,
+      packageManagers: graph.packageManagers,
+      ci: graph.ci ?? undefined,
+      activeSurfaces,
+      filesScanned: requestedRel.length,
+    },
+    categories: gate.categories,
+    adapters: [],
+    summary: {
+      totalFindings: findings.length,
+      bySeverity: gate.bySeverity,
+      blockingCount: gate.blockingCount,
+      warningCount: gate.warningCount,
+      unverifiedCount: 0,
+      runtimeRemindersCount: nativeRes.runtimeReminders.length,
+      deduplicatedCount,
+      ...(suppressedCount > 0 ? { suppressedCount } : {}),
+    },
+    findings,
+    unverifiedChecks: [],
+    runtimeReminders: nativeRes.runtimeReminders,
+    planContract: planConformance
+      ? {
+          path: planConformance.path,
+          satisfied: planConformance.satisfied,
+          violated: planConformance.violated,
+          unverified: planConformance.unverified,
+          invariants: planConformance.invariants,
+        }
+      : undefined,
   };
 }

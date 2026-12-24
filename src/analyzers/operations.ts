@@ -3,8 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import path from 'node:path';
-import { safeReadText } from '../context.ts';
+import { readCachedText } from '../context.ts';
 import { hasHardcodedLocalhostAssignment, maskNonCodeTokens } from './codeUtils.ts';
 import type { CapabilityGraph, Finding } from '../types.ts';
 
@@ -15,7 +14,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
   if (graph.surfaces.authDb.active) {
     const sqlFiles = graph.targetFiles.filter((f) => f.endsWith('.sql'));
     for (const rel of sqlFiles) {
-      const sql = safeReadText(path.join(graph.rootDir, rel));
+      const sql = readCachedText(graph, rel);
       if (!sql) continue;
       const createTableMatches = [...sql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?([a-zA-Z0-9_."]+)/gi)];
       const sensitiveTable = createTableMatches.find((m) =>
@@ -44,11 +43,12 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
     }
 
     // Account deletion pathway check (GDPR/CCPA/App-Store)
-    const allCode = graph.allFiles.filter((f) => /\.(ts|tsx|js|jsx|py|go)$/i.test(f));
+    const allCode = graph.allFiles.filter((f) => /\.(ts|tsx|js|jsx|py|go)$/i.test(f) && !f.endsWith('.d.ts'));
     let hasUserAccounts = false;
     let hasDeletionPath = false;
-    for (const rel of allCode.slice(0, 300)) {
-      const txt = safeReadText(path.join(graph.rootDir, rel));
+    for (const rel of allCode) {
+      if (hasUserAccounts && hasDeletionPath) break;
+      const txt = readCachedText(graph, rel);
       if (!txt) continue;
       if (/signUp|createUser|register|next-auth|clerk|auth\.users/i.test(txt)) {
         hasUserAccounts = true;
@@ -81,7 +81,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
   if (graph.surfaces.authDb.active || graph.surfaces.publicWeb.active || graph.surfaces.billing.active) {
     const codeFiles = graph.targetFiles.filter((f) => /\.(ts|tsx|js|jsx|mjs|py)$/i.test(f));
     for (const rel of codeFiles) {
-      const content = safeReadText(path.join(graph.rootDir, rel));
+      const content = readCachedText(graph, rel);
       if (!content) continue;
       const lines = content.split(/\r?\n/);
 
@@ -137,7 +137,7 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
   if (graph.surfaces.publicWeb.active) {
     const robotsPath = graph.allFiles.find((f) => f === 'public/robots.txt' || f === 'robots.txt');
     if (robotsPath) {
-      const robots = safeReadText(path.join(graph.rootDir, robotsPath)) ?? '';
+      const robots = readCachedText(graph, robotsPath) ?? '';
       if (!/Disallow:\s*\/api/i.test(robots) && graph.allFiles.some((f) => /\/api\/|server\.ts/i.test(f))) {
         findings.push({
           id: `OPS-004-${robotsPath}:1`,

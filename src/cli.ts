@@ -12,15 +12,21 @@ import {
   BERRYCHECK_VERSION,
   explainRule,
   formatAdapterCatalogPretty,
+  formatAgentReport,
   formatDoctorPretty,
   formatJsonReport,
   formatMarkdownReport,
+  formatPlanContractPretty,
   formatPrettyReport,
   formatRulesListPretty,
   formatSarifReport,
   initConfigFile,
+  initWorkflows,
+  runCheckFiles,
   runDoctor,
+  runPlanGate,
   runScan,
+  startMcpStdioServer,
 } from './index.ts';
 import { refreshPins } from './adapters/pin-refresh.ts';
 import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
@@ -32,26 +38,37 @@ berry-check v${BERRYCHECK_VERSION} — Multi-language code governance, AI/MCP & 
 
 Usage:
   npx berry-check [path] [options]
+  npx berry-check check-files <paths...> [--format agent|json|pretty]
   npx berry-check doctor [path] [--format json|pretty]
+  npx berry-check plan <spec.md> [path] [--format json|pretty]
+  npx berry-check mcp [path]
   npx berry-check explain <rule-id>
   npx berry-check rules [--format json|pretty]
   npx berry-check adapters [--oss-only] [--format json|pretty]
-  npx berry-check init [path]
+  npx berry-check init [path] [--agent claude|cursor|codex|all] [--hooks] [--ci] [--mcp]
 
 Options:
   --full                   Scan entire repository (default)
   --diff                   Scope analysis to changed git files
   --fail-on <severity>     Blocking threshold: critical | high | medium | low (default: high)
-  --format <format>        Output format: pretty | json | markdown | sarif (default: pretty)
+  --format <format>        Output format: pretty | json | markdown | sarif | agent (default: pretty)
   --strict                 Treat CONDITIONAL GO (warnings or unverifiedChecks) as exit 1
   --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo, garak)
   --allow-npx              Auto-run missing adapters via npx / uvx / pipx / go run (default: on)
   --no-allow-npx           Disable auto-run of missing adapters via fallback runners
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
+  --opengrep-config <ref>  Explicit Opengrep ruleset path or registry pack
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
   --offline                Never download missing binaries; fail closed on cache miss
   --no-download            Do not fetch prebuilt binaries; use local PATH / npx fallbacks only
+  --include-dev            Include devDependencies when auditing JS lockfiles
+  --baseline [path]        Compare against .berrycheck-baseline.json (or custom path)
+  --write-baseline [path]  Write current findings to .berrycheck-baseline.json (or custom path)
+  --agent <target>         With init: claude | cursor | codex | all
+  --hooks                  With init: install git pre-commit hook
+  --ci                     With init: generate SHA-pinned .github/workflows/berrycheck.yml
+  --mcp                    With init: register berry-check MCP server (.mcp.json)
   --quiet                  Suppress output; rely on exit code
   --adapter <id>           Run only the named adapter (repeatable, e.g. --adapter npm-audit --adapter gitleaks)
   --category <name>        Run only the named category (repeatable, e.g. --category "Security & Secrets")
@@ -69,6 +86,8 @@ export function parseArgs(argv: string[]): CliOptions {
   let command: CliOptions['command'] = 'scan';
   let targetDir = '.';
   let explainRuleId: string | undefined;
+  let planSpecPath: string | undefined;
+  let opengrepConfig: string | undefined;
   let scope: 'diff' | 'full' = 'full';
   let failOn: Exclude<Severity, 'warning'> = 'high';
   let format: OutputFormat = 'pretty';
@@ -83,13 +102,24 @@ export function parseArgs(argv: string[]): CliOptions {
   let offline = false;
   let noDownload = false;
   let refreshPins = false;
+  let includeDev = false;
+  let baselinePath: string | undefined;
+  let writeBaselinePath: string | undefined;
+  let initAgent: CliOptions['initAgent'];
+  let initHooks = false;
+  let initCi = false;
+  let initMcp = false;
+  const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
 
   const baseOpts = () => ({
     command,
     targetDir,
+    checkFiles,
     explainRuleId,
+    planSpecPath,
+    opengrepConfig,
     scope,
     failOn,
     format,
@@ -104,6 +134,13 @@ export function parseArgs(argv: string[]): CliOptions {
     offline,
     noDownload,
     refreshPins,
+    includeDev,
+    baselinePath,
+    writeBaselinePath,
+    initAgent,
+    initHooks,
+    initCi,
+    initMcp,
     adapters,
     categories,
   });
@@ -122,9 +159,12 @@ export function parseArgs(argv: string[]): CliOptions {
     args[0] === 'doctor' ||
     args[0] === 'init' ||
     args[0] === 'scan' ||
+    args[0] === 'check-files' ||
     args[0] === 'explain' ||
     args[0] === 'rules' ||
-    args[0] === 'adapters'
+    args[0] === 'adapters' ||
+    args[0] === 'plan' ||
+    args[0] === 'mcp'
   ) {
     command = args[0];
     idx = 1;
@@ -136,6 +176,24 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     explainRuleId = args[idx];
     idx++;
+  } else if (command === 'plan') {
+    if (!args[idx] || args[idx].startsWith('-')) {
+      throw new Error('Missing <spec.md>. Usage: berry-check plan <spec.md> [targetDir]');
+    }
+    planSpecPath = args[idx];
+    idx++;
+    if (args[idx] && !args[idx].startsWith('-')) {
+      targetDir = args[idx];
+      idx++;
+    }
+  } else if (command === 'check-files') {
+    while (args[idx] && !args[idx].startsWith('-')) {
+      checkFiles.push(args[idx]);
+      idx++;
+    }
+    if (checkFiles.length === 0) {
+      throw new Error('Missing file paths. Usage: berry-check check-files <paths...>');
+    }
   } else if (args[idx] && !args[idx].startsWith('-')) {
     targetDir = args[idx];
     idx++;
@@ -165,12 +223,36 @@ export function parseArgs(argv: string[]): CliOptions {
       allowNpx = false;
     } else if (arg === '--oss-only') {
       ossOnly = true;
+    } else if (arg === '--opengrep-config') {
+      const val = args[++idx];
+      if (!val || val.startsWith('-')) {
+        throw new Error('Missing value for --opengrep-config. Usage: --opengrep-config <path|pack>');
+      }
+      opengrepConfig = val;
     } else if (arg === '--offline') {
       offline = true;
     } else if (arg === '--no-download') {
       noDownload = true;
     } else if (arg === '--refresh-pins') {
       refreshPins = true;
+    } else if (arg === '--include-dev') {
+      includeDev = true;
+    } else if (arg === '--baseline') {
+      const next = args[idx + 1];
+      if (next && !next.startsWith('-')) {
+        baselinePath = next;
+        idx++;
+      } else {
+        baselinePath = '.berrycheck-baseline.json';
+      }
+    } else if (arg === '--write-baseline') {
+      const next = args[idx + 1];
+      if (next && !next.startsWith('-')) {
+        writeBaselinePath = next;
+        idx++;
+      } else {
+        writeBaselinePath = '.berrycheck-baseline.json';
+      }
     } else if (arg === '--ai-review') {
       aiReview = true;
     } else if (arg === '--quiet') {
@@ -194,6 +276,18 @@ export function parseArgs(argv: string[]): CliOptions {
         throw new Error('Missing value for --category. Usage: --category <name>');
       }
       categories.push(val);
+    } else if (arg === '--agent') {
+      const val = args[++idx];
+      if (!val || !['claude', 'cursor', 'codex', 'all'].includes(val)) {
+        throw new Error(`Invalid --agent value "${val ?? ''}". Expected claude|cursor|codex|all.`);
+      }
+      initAgent = val as CliOptions['initAgent'];
+    } else if (arg === '--hooks') {
+      initHooks = true;
+    } else if (arg === '--ci') {
+      initCi = true;
+    } else if (arg === '--mcp') {
+      initMcp = true;
     } else if (arg === '--fail-on') {
       const val = args[++idx];
       if (!val || !['critical', 'high', 'medium', 'low'].includes(val)) {
@@ -202,8 +296,8 @@ export function parseArgs(argv: string[]): CliOptions {
       failOn = val as Exclude<Severity, 'warning'>;
     } else if (arg === '--format') {
       const val = args[++idx];
-      if (!val || !['pretty', 'json', 'markdown', 'sarif'].includes(val)) {
-        throw new Error(`Invalid --format value "${val ?? ''}". Expected pretty|json|markdown|sarif.`);
+      if (!val || !['pretty', 'json', 'markdown', 'sarif', 'agent'].includes(val)) {
+        throw new Error(`Invalid --format value "${val ?? ''}". Expected pretty|json|markdown|sarif|agent.`);
       }
       format = val as OutputFormat;
     } else {
@@ -268,19 +362,50 @@ async function main(): Promise<void> {
 
   try {
     if (options.command === 'init') {
-      const res = initConfigFile(resolvedTarget);
+      if (options.initAgent || options.initHooks || options.initCi || options.initMcp) {
+        const res = initWorkflows(resolvedTarget, {
+          agent: options.initAgent,
+          hooks: options.initHooks,
+          ci: options.initCi,
+          mcp: options.initMcp,
+        });
+        if (!options.quiet) {
+          for (const f of res.files) {
+            console.log(`${f.status}: ${f.path}`);
+          }
+        }
+      } else {
+        const res = initConfigFile(resolvedTarget);
+        if (!options.quiet) {
+          console.log(
+            res.created
+              ? `Created ${res.path}`
+              : `Config already exists at ${res.path}`
+          );
+        }
+      }
+      process.exit(0);
+    }
+
+    if (options.command === 'mcp') {
+      startMcpStdioServer(resolvedTarget);
+      return;
+    }
+
+    if (options.command === 'plan') {
+      const res = await runPlanGate(resolvedTarget, { specPath: options.planSpecPath });
       if (!options.quiet) {
         console.log(
-          res.created
-            ? `Created ${res.path}`
-            : `Config already exists at ${res.path}`
+          options.format === 'json'
+            ? JSON.stringify({ ...res.contract, contractPath: res.contractPath }, null, 2)
+            : formatPlanContractPretty(res.contract, res.contractPath)
         );
       }
       process.exit(0);
     }
 
     if (options.command === 'doctor') {
-      const doc = await runDoctor(resolvedTarget);
+      const doc = await runDoctor(resolvedTarget, options);
       if (!options.quiet) {
         console.log(
           options.format === 'json' ? JSON.stringify(doc, null, 2) : formatDoctorPretty(doc)
@@ -289,9 +414,14 @@ async function main(): Promise<void> {
       process.exit(doc.exitCode);
     }
 
-    const report = await runScan(options);
+    const report =
+      options.command === 'check-files'
+        ? await runCheckFiles(resolvedTarget, options.checkFiles ?? [], options)
+        : await runScan(options);
     if (!options.quiet) {
-      if (options.format === 'json') {
+      if (options.format === 'agent') {
+        console.log(formatAgentReport(report));
+      } else if (options.format === 'json') {
         console.log(formatJsonReport(report));
       } else if (options.format === 'markdown') {
         console.log(formatMarkdownReport(report));
