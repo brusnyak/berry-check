@@ -4,7 +4,7 @@
  * Pre-Flight Plan Gate:
  * Compiles a design/implementation spec (.md) against the live CapabilityGraph
  * into deterministic, machine-checkable security invariants written to
- * .berrycheck/plan-contract.json, and evaluates diff conformance during scans.
+ * .berrycheck/plan-contract.json, and evaluates honest conformance during scans.
  */
 
 import { createHash } from 'node:crypto';
@@ -18,21 +18,122 @@ import type {
   Finding,
   PlanContract,
   PlanInvariant,
+  PlanSurface,
   UnverifiedCheck,
 } from './types.ts';
 
 export const PLAN_CONTRACT_REL_PATH = '.berrycheck/plan-contract.json';
 
 interface SurfaceRuleSpec {
-  surface: PlanInvariant['surface'];
+  surface: PlanSurface;
   pattern: RegExp;
   invariants: Omit<PlanInvariant, 'surface'>[];
 }
 
-const SURFACE_SPECS: SurfaceRuleSpec[] = [
+export interface VerifierCoverageSpec {
+  /** Languages supported by BerryCheck's native verifier for this invariant. */
+  nativeLanguages: string[];
+  /** Strength when the native verifier covers the repo's languages. */
+  nativeStrength: 'ast-proven' | 'heuristic' | 'none';
+  /** External adapters that genuinely cover this invariant when executed. */
+  coveringAdapters: string[];
+  /** Optional ruleId prefixes matched against findings in addition to exact verifier IDs. */
+  rulePrefixes?: string[];
+  /** Whether the bundled Apache-2.0 Opengrep taint pack actually has rules for this invariant. */
+  taintCovered: boolean;
+}
+
+export const INVARIANT_COVERAGE: Record<string, VerifierCoverageSpec> = {
+  'INV-BILL-01': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-BILL-02': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-ACT-01': {
+    nativeLanguages: ['javascript', 'typescript', 'python'],
+    nativeStrength: 'heuristic',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-AI-01': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-AI-02': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-AI-03': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-MCP-01': {
+    nativeLanguages: ['javascript', 'typescript', 'python', 'rust', 'go'],
+    nativeStrength: 'heuristic',
+    coveringAdapters: ['mcp-scan', 'agents-shipgate'],
+    rulePrefixes: ['mcp-scan:', 'agents-shipgate:'],
+    taintCovered: false,
+  },
+  'INV-MCP-02': {
+    nativeLanguages: ['javascript', 'typescript', 'python'],
+    nativeStrength: 'heuristic',
+    coveringAdapters: ['mcp-scan'],
+    taintCovered: false,
+  },
+  'INV-AUTH-01': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: ['gosec', 'ruff'],
+    rulePrefixes: ['ruff:S105', 'ruff:S106', 'ruff:S107', 'gosec:G402'],
+    taintCovered: false,
+  },
+  'INV-DB-01': {
+    nativeLanguages: ['sql', 'javascript', 'typescript'],
+    nativeStrength: 'heuristic',
+    coveringAdapters: [],
+    taintCovered: false,
+  },
+  'INV-EGRESS-01': {
+    nativeLanguages: ['javascript', 'typescript'],
+    nativeStrength: 'ast-proven',
+    coveringAdapters: ['opengrep', 'semgrep'],
+    rulePrefixes: ['opengrep:berry-taint-js-ssrf', 'opengrep:berry-taint-python-ssrf', 'semgrep:'],
+    taintCovered: true,
+  },
+  'INV-SC-01': {
+    nativeLanguages: ['javascript', 'typescript', 'python', 'go', 'rust', 'shell'],
+    nativeStrength: 'heuristic',
+    coveringAdapters: ['shellcheck', 'trivy', 'osv-scanner', 'cargo-audit'],
+    rulePrefixes: ['shellcheck:', 'trivy:DS-'],
+    taintCovered: false,
+  },
+  'INV-IAC-01': {
+    nativeLanguages: [],
+    nativeStrength: 'none',
+    coveringAdapters: ['trivy', 'kubeconform', 'hadolint'],
+    rulePrefixes: ['trivy:AWS-', 'trivy:KSV-', 'trivy:DS-', 'trivy:GCP-', 'trivy:AZU-', 'kubeconform:', 'hadolint:'],
+    taintCovered: false,
+  },
+};
+
+export const SURFACE_SPECS: SurfaceRuleSpec[] = [
   {
     surface: 'billing',
-    pattern: /\b(stripe|webhooks?|billing|checkouts?|subscriptions?|payments?|payouts?|transfers?|wires?|withdraw(?:al)?s?|refunds?|invoices?|debits?|ledgers?)\b/i,
+    pattern:
+      /\b(stripe|webhooks?|billing|checkouts?|subscriptions?|payments?|payouts?|wire\s+transfers?|money\s+transfers?|withdraw(?:al)?s?|refunds?|invoices?|debits?|ledgers?)\b/i,
     invariants: [
       {
         id: 'INV-BILL-01',
@@ -62,7 +163,8 @@ const SURFACE_SPECS: SurfaceRuleSpec[] = [
   },
   {
     surface: 'aiLlm',
-    pattern: /\b(llm|gemini|openai|anthropic|claude|agent|prompt|rag|embedding|memory|vector|completion|tool[- ]?call)\b/i,
+    pattern:
+      /\b(llms?|genai|gemini|openai|anthropic|claude|langchain|llamaindex|crewai|rag|pgvector|embeddings?|completions?|tool[- ]?call(?:s|ing)?|ai\s+agents?|coding\s+agents?|autonomous\s+agents?|agent\s+loops?|agent\s+memory|vector\s+(?:db|database|store|index)|prompt\s+(?:injection|system|template)|system\s+prompt|system\s+instructions?)\b/i,
     invariants: [
       {
         id: 'INV-AI-01',
@@ -136,7 +238,8 @@ const SURFACE_SPECS: SurfaceRuleSpec[] = [
   },
   {
     surface: 'egress',
-    pattern: /\b(ssrf|fetch|prox(?:y|ies)|webhook\s+callback|outbound|egress|scrape\w*|crawl\w*|download\s+urls?|external\s+urls?|external\s+apis?|http\s+client)\b/i,
+    pattern:
+      /\b(ssrf|webhook\s+callback|outbound\s+(?:http|request|fetch|webhook)|egress|(?:url|reverse|http|ingestion)\s+prox(?:y|ies)|scrape\w*|crawl\w*|download\s+urls?|external\s+urls?|external\s+apis?|http\s+client|remote\s+fetch)\b|fetch\s*\(/i,
     invariants: [
       {
         id: 'INV-EGRESS-01',
@@ -150,7 +253,8 @@ const SURFACE_SPECS: SurfaceRuleSpec[] = [
   },
   {
     surface: 'supplyChain',
-    pattern: /\b(ci|workflow|github action|docker|install script|deploy|release|publish|npm|dependency|lockfile)\b/i,
+    pattern:
+      /\b(ci\/cd|ci\s+workflows?|github\s+actions?|\.github\/workflows|install\s+scripts?|lockfiles?|npm\s+publish|supply[- ]chain|pin(?:ned)?\s+dependencies|curl\s*\|)\b/i,
     invariants: [
       {
         id: 'INV-SC-01',
@@ -162,7 +266,54 @@ const SURFACE_SPECS: SurfaceRuleSpec[] = [
       },
     ],
   },
+  {
+    surface: 'iacContainer',
+    pattern:
+      /\b(terraform|opentofu|\.tf\b|kubernetes|k8s|helm|kustomize|podsecurity\w*|dockerfile|docker\s+(?:build|image|compose)|container\s+image|s3\s+bucket|iam\s+policy|kms\s+key)\b/i,
+    invariants: [
+      {
+        id: 'INV-IAC-01',
+        category: 'Operations & Distribution',
+        severity: 'high',
+        assertion: 'Terraform, Kubernetes, and Dockerfile assets pass IaC/container hardening checks (verified via trivy, kubeconform, or hadolint).',
+        targetHints: ['main.tf', 'k8s/', 'Chart.yaml', 'Dockerfile'],
+        verifier: 'trivy:AWS-,trivy:KSV-,trivy:DS-,kubeconform:,hadolint:',
+      },
+    ],
+  },
 ];
+
+/**
+ * Strip fenced code blocks and explicitly negated phrases (e.g. "zero billing",
+ * "no AI", "without auth", "agent-free", "non-payment") before surface matching
+ * so specs stating what they do NOT build do not produce bogus invariants.
+ */
+export function stripNegatedAndCodeClauses(rawSpec: string): {
+  cleaned: string;
+  strippedNegations: string[];
+} {
+  const withoutCode = rawSpec.replace(/```[\s\S]*?```/g, ' ');
+  const strippedNegations: string[] = [];
+
+  const negationRe =
+    /\b(?:zero|no|without|exclude[sd]?|excluding|non[- ]|never\s+(?:use[sd]?|include[sd]?|add(?:ed)?)|not\s+(?:using|including|needed))\s+[a-z][a-z0-9/_-]{1,28}(?:\s+[a-z][a-z0-9/_-]{1,20})?|\b[a-z][a-z0-9-]{1,24}-free\b/gi;
+
+  const cleaned = withoutCode.replace(negationRe, (match) => {
+    strippedNegations.push(match.trim());
+    return ' ';
+  });
+
+  return { cleaned, strippedNegations };
+}
+
+export function normalizeSpecFileLabel(rootDir: string, resolvedSpec: string): string {
+  const rel = path.relative(rootDir, resolvedSpec).replace(/\\/g, '/');
+  if (!rel) return path.basename(resolvedSpec);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return `external:${path.basename(resolvedSpec)}`;
+  }
+  return rel;
+}
 
 export function buildPlanContractFromSpec(
   specText: string,
@@ -170,21 +321,29 @@ export function buildPlanContractFromSpec(
   graph: CapabilityGraph
 ): PlanContract {
   const specHash = createHash('sha256').update(specText).digest('hex');
+  const { cleaned } = stripNegatedAndCodeClauses(specText);
   const detected = new Set<string>();
   const invariants: PlanInvariant[] = [];
 
   for (const spec of SURFACE_SPECS) {
-    const surfaceActiveInRepo =
-      spec.surface !== 'supplyChain' &&
-      spec.surface !== 'egress' &&
-      Boolean(graph.surfaces[spec.surface]?.active);
-    if (spec.pattern.test(specText) || surfaceActiveInRepo) {
+    let surfaceActiveInRepo = false;
+    if (spec.surface === 'iacContainer') {
+      surfaceActiveInRepo = Boolean(
+        graph.hasContainersOrIaC ||
+          graph.allFiles.some((f) => /(^|\/)(k8s|kubernetes)\/.*\.ya?ml$/i.test(f))
+      );
+    } else if (spec.surface !== 'supplyChain' && spec.surface !== 'egress') {
+      surfaceActiveInRepo = Boolean(graph.surfaces[spec.surface]?.active);
+    }
+
+    if (spec.pattern.test(cleaned) || surfaceActiveInRepo) {
       detected.add(spec.surface);
       for (const inv of spec.invariants) {
         invariants.push({
           ...inv,
           surface: spec.surface,
           status: 'unverified',
+          verificationStrength: 'unverified',
         });
       }
     }
@@ -224,7 +383,7 @@ export async function runPlanGate(
       throw new Error(`Plan spec file not found: ${resolvedSpec}`);
     }
     specText = fs.readFileSync(resolvedSpec, 'utf8');
-    specFile = path.relative(rootDir, resolvedSpec).replace(/\\/g, '/') || path.basename(resolvedSpec);
+    specFile = normalizeSpecFileLabel(rootDir, resolvedSpec);
   } else {
     throw new Error('Provide either a spec markdown file path or inline markdown text.');
   }
@@ -253,29 +412,138 @@ const AST_PROVEN_RULES = new Set([
   'berry:ai-unscoped-memory-write',
 ]);
 
-const TAINT_INVARIANT_IDS = new Set([
-  'INV-EGRESS-01',
-  'INV-AI-01',
-  'INV-AI-03',
-  'INV-BILL-01',
-  'INV-BILL-02',
-]);
+function findingMatchesInvariant(
+  finding: Finding,
+  exactVerifiers: string[],
+  rulePrefixes: string[]
+): boolean {
+  if (exactVerifiers.includes(finding.ruleId)) return true;
+  return rulePrefixes.some((p) => finding.ruleId.startsWith(p));
+}
 
-const AST_INVARIANT_IDS = new Set([
-  'INV-BILL-01',
-  'INV-BILL-02',
-  'INV-AI-01',
-  'INV-AI-02',
-  'INV-AI-03',
-  'INV-AUTH-01',
-  'INV-EGRESS-01',
-]);
+function classifyFindingStrength(
+  finding: Finding
+): 'ast-proven' | 'taint' | 'adapter' | 'heuristic' {
+  if (finding.ruleId.startsWith('opengrep:') || finding.ruleId.startsWith('semgrep:')) {
+    return 'taint';
+  }
+  if (AST_PROVEN_RULES.has(finding.ruleId) || Boolean(finding.evidenceChain?.length)) {
+    return 'ast-proven';
+  }
+  if (
+    finding.ruleId.startsWith('trivy:') ||
+    finding.ruleId.startsWith('kubeconform:') ||
+    finding.ruleId.startsWith('hadolint:') ||
+    finding.ruleId.startsWith('shellcheck:') ||
+    finding.ruleId.startsWith('ruff:') ||
+    finding.ruleId.startsWith('gosec:') ||
+    finding.ruleId.startsWith('clippy:') ||
+    finding.ruleId.startsWith('biome:') ||
+    finding.ruleId.startsWith('mcp-scan:') ||
+    finding.ruleId.startsWith('agents-shipgate:')
+  ) {
+    return 'adapter';
+  }
+  return 'heuristic';
+}
+
+export function evaluateInvariantCoverage(
+  inv: PlanInvariant,
+  repoLanguages: string[],
+  ranAdapters: Set<string>,
+  applicableMissingAdapters: Set<string>
+): {
+  verifiable: boolean;
+  strength: 'ast-proven' | 'taint' | 'adapter' | 'heuristic' | 'unverified';
+  basis: string;
+  missingTools: string[];
+} {
+  const spec = INVARIANT_COVERAGE[inv.id];
+  if (!spec) {
+    return {
+      verifiable: false,
+      strength: 'unverified',
+      basis: `No verifier mapping registered for ${inv.id}.`,
+      missingTools: [],
+    };
+  }
+
+  const runningCoveringAdapters = spec.coveringAdapters.filter((id) => ranAdapters.has(id));
+  const missingTools = spec.coveringAdapters.filter(
+    (id) => !ranAdapters.has(id) && applicableMissingAdapters.has(id)
+  );
+
+  // Taint strength is ONLY granted when the taint adapter ran AND has rules for this invariant.
+  if (spec.taintCovered && (ranAdapters.has('opengrep') || ranAdapters.has('semgrep'))) {
+    const engine = ranAdapters.has('opengrep') ? 'opengrep' : 'semgrep';
+    return {
+      verifiable: true,
+      strength: 'taint',
+      basis: `Covered by ${engine} taint rules for ${inv.id}.`,
+      missingTools,
+    };
+  }
+
+  // Adapter-only invariants (e.g. INV-IAC-01) require at least one covering adapter to actually run.
+  if (spec.nativeStrength === 'none') {
+    if (runningCoveringAdapters.length > 0) {
+      return {
+        verifiable: true,
+        strength: 'adapter',
+        basis: `Verified via ${runningCoveringAdapters.join(', ')}.`,
+        missingTools,
+      };
+    }
+    return {
+      verifiable: false,
+      strength: 'unverified',
+      basis: `No covering adapter ran (${spec.coveringAdapters.join(', ')} required).`,
+      missingTools: missingTools.length > 0 ? missingTools : spec.coveringAdapters,
+    };
+  }
+
+  const langSet = new Set(repoLanguages.map((l) => l.toLowerCase()));
+  const nativeLangCovered =
+    langSet.size === 0
+      ? false
+      : spec.nativeLanguages.some((l) => langSet.has(l));
+
+  if (nativeLangCovered) {
+    return {
+      verifiable: true,
+      strength: spec.nativeStrength,
+      basis:
+        spec.nativeStrength === 'ast-proven'
+          ? `JS/TS AST verifier executed over [${repoLanguages.filter((l) => spec.nativeLanguages.includes(l)).join(', ')}].`
+          : `Native heuristic verifier executed over [${repoLanguages.filter((l) => spec.nativeLanguages.includes(l)).join(', ')}].`,
+      missingTools,
+    };
+  }
+
+  if (runningCoveringAdapters.length > 0) {
+    return {
+      verifiable: true,
+      strength: 'adapter',
+      basis: `Verified via adapter(s): ${runningCoveringAdapters.join(', ')}.`,
+      missingTools,
+    };
+  }
+
+  const langList = repoLanguages.length > 0 ? repoLanguages.join(', ') : 'none detected';
+  return {
+    verifiable: false,
+    strength: 'unverified',
+    basis: `Native verifier supports [${spec.nativeLanguages.join(', ')}]; repo languages are [${langList}] with no covering adapter executed.`,
+    missingTools,
+  };
+}
 
 export function verifyPlanContract(
   rootDir: string,
   findings: Finding[],
   unverifiedChecks: UnverifiedCheck[],
-  adapterStatuses: AdapterStatus[] = []
+  adapterStatuses: AdapterStatus[] = [],
+  graph?: Pick<CapabilityGraph, 'languages'>
 ):
   | {
       path: string;
@@ -297,7 +565,10 @@ export function verifyPlanContract(
   if (!Array.isArray(contract.invariants)) return undefined;
 
   const ranAdapters = new Set(adapterStatuses.filter((a) => a.ran).map((a) => a.id));
-  const taintAdapterRan = ranAdapters.has('opengrep') || ranAdapters.has('semgrep');
+  const applicableMissing = new Set(
+    adapterStatuses.filter((a) => a.applicable && !a.ran).map((a) => a.id)
+  );
+  const repoLanguages = graph?.languages ?? contract.repoLanguages ?? [];
 
   let satisfied = 0;
   let violated = 0;
@@ -305,14 +576,23 @@ export function verifyPlanContract(
   const evaluated: PlanInvariant[] = [];
 
   for (const inv of contract.invariants) {
-    const verifierRules = inv.verifier
+    const spec = INVARIANT_COVERAGE[inv.id];
+    const verifierTokens = inv.verifier
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
-    const matchingFindings = findings.filter((f) => verifierRules.includes(f.ruleId));
+    const exactVerifiers = verifierTokens.filter((t) => !t.endsWith(':'));
+    const tokenPrefixes = verifierTokens.filter((t) => t.endsWith(':'));
+    const rulePrefixes = [...(spec?.rulePrefixes ?? []), ...tokenPrefixes];
+
+    const matchingFindings = findings.filter((f) =>
+      findingMatchesInvariant(f, exactVerifiers, rulePrefixes)
+    );
     const hitFinding = matchingFindings.length > 0;
     const catUnverified = unverifiedChecks.some(
-      (u) => u.category === inv.category && /adapter|timeout|offline|missing/i.test(u.id + ' ' + u.reason)
+      (u) =>
+        u.category === inv.category &&
+        /adapter|timeout|offline|missing/i.test(`${u.id} ${u.reason}`)
     );
 
     const missingRequiredAdapter = adapterStatuses.some(
@@ -325,33 +605,44 @@ export function verifyPlanContract(
 
     let status: PlanInvariant['status'];
     let verificationStrength: PlanInvariant['verificationStrength'];
+    let verificationBasis: string;
 
     if (hitFinding) {
       status = 'violated';
       violated++;
-      const hasTaint = matchingFindings.some(
-        (f) => f.ruleId.startsWith('opengrep:') || f.ruleId.startsWith('semgrep:')
-      );
-      const hasAst = matchingFindings.some(
-        (f) => AST_PROVEN_RULES.has(f.ruleId) || Boolean(f.evidenceChain?.length)
-      );
-      verificationStrength = hasTaint ? 'taint' : hasAst ? 'ast-proven' : 'heuristic';
-    } else if (catUnverified || missingRequiredAdapter) {
+      const strengths = matchingFindings.map(classifyFindingStrength);
+      if (strengths.includes('taint')) verificationStrength = 'taint';
+      else if (strengths.includes('ast-proven')) verificationStrength = 'ast-proven';
+      else if (strengths.includes('adapter')) verificationStrength = 'adapter';
+      else verificationStrength = 'heuristic';
+      const ruleList = Array.from(new Set(matchingFindings.map((f) => f.ruleId))).slice(0, 3).join(', ');
+      verificationBasis = `Violated by ${matchingFindings.length} finding(s): ${ruleList}.`;
+    } else if (missingRequiredAdapter) {
       status = 'unverified';
       unverified++;
       verificationStrength = 'unverified';
+      verificationBasis = `Required adapter for ${inv.category} did not execute.`;
     } else {
-      status = 'satisfied';
-      satisfied++;
-      if (taintAdapterRan && TAINT_INVARIANT_IDS.has(inv.id)) {
-        verificationStrength = 'taint';
-      } else if (AST_INVARIANT_IDS.has(inv.id)) {
-        verificationStrength = 'ast-proven';
+      const cov = evaluateInvariantCoverage(inv, repoLanguages, ranAdapters, applicableMissing);
+      if (!cov.verifiable) {
+        status = 'unverified';
+        unverified++;
+        verificationStrength = 'unverified';
+        verificationBasis = cov.basis;
+      } else if (catUnverified && cov.strength !== 'adapter' && cov.strength !== 'taint') {
+        status = 'unverified';
+        unverified++;
+        verificationStrength = 'unverified';
+        verificationBasis = `Category ${inv.category} reported unverified adapter/offline checks.`;
       } else {
-        verificationStrength = 'heuristic';
+        status = 'satisfied';
+        satisfied++;
+        verificationStrength = cov.strength;
+        verificationBasis = cov.basis;
       }
     }
-    evaluated.push({ ...inv, status, verificationStrength });
+
+    evaluated.push({ ...inv, status, verificationStrength, verificationBasis });
   }
 
   return {

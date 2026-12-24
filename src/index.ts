@@ -33,7 +33,7 @@ export const BERRYCHECK_VERSION = (() => {
 })();
 
 export * from './types.ts';
-export { ADAPTER_CATALOG, formatAdapterCatalogPretty } from './adapters/catalog.ts';
+export { ADAPTER_CATALOG, deriveLicenseCategory, formatAdapterCatalogPretty } from './adapters/catalog.ts';
 export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
 export { runDoctor, formatDoctorPretty } from './doctor.ts';
 export { initConfigFile, loadConfig } from './config.ts';
@@ -47,14 +47,29 @@ export {
   groupFindingsByRootCause,
 } from './reporters.ts';
 export {
+  INVARIANT_COVERAGE,
   PLAN_CONTRACT_REL_PATH,
   buildPlanContractFromSpec,
+  evaluateInvariantCoverage,
   formatPlanContractPretty,
+  normalizeSpecFileLabel,
   runPlanGate,
+  stripNegatedAndCodeClauses,
   verifyPlanContract,
 } from './plan.ts';
+export {
+  auditSpecHygiene,
+  formatRoastReportPretty,
+  runRoastAudit,
+} from './roast.ts';
+export {
+  DEV_CHECKLIST_REL_PATH,
+  generateEvidenceChecklist,
+} from './checklist.ts';
 export { handleMcpRequest, resolveSafeWorkspacePath, startMcpStdioServer } from './mcpServer.ts';
 export { initWorkflows, type AgentTarget, type WorkflowInitOptions, type WorkflowInitResult } from './workflowInit.ts';
+export { generateAuditPack, runAiReview, type AuditPack } from './auditPack.ts';
+
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {
   const startedAt = Date.now();
@@ -200,7 +215,8 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     rootDir,
     filteredFindings,
     filteredUnverified,
-    filteredStatuses
+    filteredStatuses,
+    graph
   );
 
   return {
@@ -384,7 +400,7 @@ export async function runCheckFiles(
     nativeAssessedCategories: nativeRes.assessedCategories,
   });
 
-  const planConformance = verifyPlanContract(rootReal, findings, [], []);
+  const planConformance = verifyPlanContract(rootReal, findings, [], [], graph);
 
   return {
     tool: 'berry-check',

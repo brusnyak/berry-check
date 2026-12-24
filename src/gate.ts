@@ -124,14 +124,22 @@ export function evaluateGate(
       }
     }
 
-    if (toolsSet.size === 0 && catFindings.length === 0) {
+    const hasCoverageGap = unverifiedChecks.some(
+      (u) =>
+        u.category === category &&
+        (u.id.startsWith('UNV-NONJS-') ||
+          u.id === 'UNV-MISSING-CLANG-TIDY' ||
+          u.id === 'UNV-MISSING-CPPCHECK')
+    );
+
+    if ((toolsSet.size === 0 || hasCoverageGap) && catFindings.length === 0) {
       categories.push({
         category,
         score: null,
         status: 'not assessed',
         findingsCount: 0,
         blockingCount: 0,
-        toolsUsed: [],
+        toolsUsed: Array.from(toolsSet),
       });
       continue;
     }

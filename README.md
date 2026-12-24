@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="Apache-2.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg" alt="Node >=20"></a>
-  <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-18%20integrated-emerald.svg" alt="Adapters"></a>
+  <a href="docs/ADAPTERS.md"><img src="https://img.shields.io/badge/adapters-31%20integrated-emerald.svg" alt="Adapters"></a>
   <a href="https://github.com/brusnyak/berry-check/actions/workflows/ci-cd.yml"><img src="https://github.com/brusnyak/berry-check/actions/workflows/ci-cd.yml/badge.svg" alt="CI / CD"></a>
 </p>
 
@@ -13,19 +13,15 @@
 npx berry-check .
 ```
 
-          set +e
-          node dist/cli.js . --fail-on high --no-download --format json > /tmp/berry-selfscan.json
-          rc=$?
-          set -e
-          if [ "$rc" -eq 2 ]; then
-            echo "berry-check exited with runtime/config error (2)"
-            exit 2
-          fi
-          node -e "
-            const r = require('/tmp/berry-selfscan.json');
-            console.log('verdict:', r.verdict, '| exit:', r.exitCode, '| blocking:', r.summary.blockingCount, '| warnings:', r.summary.warningCount, '| unverified:', r.summary.unverifiedCount);
-            process.exit(r.exitCode === 0 ? 0 : 1);
-          "
+That single command detects your stack, runs available native analyzers plus verified external scanners, merges duplicates, and prints an honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
+
+When you're ready to wire it into agents, git hooks, CI, and checklists:
+
+```bash
+npx berry-check init --agent all --hooks --ci --mcp --checklist
+```
+
+See **[VISION.md](VISION.md)** for the 7-stage lifecycle, honest coverage limits, and our official `npx` / OIDC provenance roadmap.
 
 ---
 
@@ -34,8 +30,9 @@ npx berry-check .
 **BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get one unified verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) backed by real tool findings—never invented scores.
 
 It combines:
-- **Multi-language external scanners** (`ai-shipcheck`, `gitleaks`, `opengrep`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `trivy`, `osv-scanner`, `tsc`, `npm-audit`, `pnpm-audit`, `mcp-scan`, plus zero-binary OSV.dev lockfile checking via `osv-native` and SHA-256-verified binary caching).
-- **Native business, AI & MCP analyzers** that catch high-impact production failures generic SAST misses: Stripe raw-body ordering bugs, missing webhook idempotency, client-trusted pricing, weak JWT fallbacks, wildcard CORS + credentials, unbounded LLM token/agent loops, and MCP `stdio` `stdout` corruption.
+- **Official `npx` & verified external scanners** (`oxlint`, `@biomejs/biome`, `tsc`, `lockfile-lint`, `secretlint`, `ai-shipcheck`, `pnpm-audit`, `npm-audit`, `gitleaks`, `opengrep`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `trivy`, `osv-scanner`, `cargo-audit`, `clippy`, `kubeconform`, `hadolint`, `shellcheck`, `clang-tidy`, `cppcheck`, `mcp-scan`, `agents-shipgate`, plus zero-binary `osv-native`).
+- **Native business, AI, MCP & ops analyzers** that catch high-impact production failures generic SAST misses: Stripe raw-body ordering bugs, missing webhook idempotency, client-trusted pricing, weak JWT fallbacks, wildcard CORS + credentials, unbounded LLM token/agent loops, MCP `stdio` `stdout` corruption, CI SHA-pinning gaps, and Docker Compose `:latest`/healthcheck/`0.0.0.0` issues.
+- **Honest language-scoped reporting**: Categories with no language-capable executed check report `not assessed` / `unverified` — never fake `clean`.
 
 ---
 
@@ -174,12 +171,13 @@ npm test
 
 | Document | Contents |
 | :--- | :--- |
-| [Adaptive Adapter & License Matrix](docs/ADAPTERS.md) | All integrated & candidate tools, licenses (`MIT`, `Apache-2.0`, `LGPL-2.1`, `ELv2`), and policy rules |
+| [Vision & Official `npx` Roadmap](VISION.md) | 3-ring anti-bloat model, 7-stage lifecycle, agent adoption loop, and upstream OIDC/`npx` contribution blueprint |
+| [Adaptive Adapter & License Matrix](docs/ADAPTERS.md) | All integrated & candidate tools, licenses (`MIT`, `Apache-2.0`, `LGPL-2.1`, `GPL-3.0`, `ELv2`), and policy rules |
 | [CLI Reference](docs/CLI.md) | Complete command-line flags, `.berrycheck.json` schema, and exit code contract |
 | [Output Style](docs/OUTPUT_STYLE.md) | Terminal layout and machine-readable output contract |
-| [Native Rules Catalog](docs/RULES.md) | Detailed documentation for Billing, AI/LLM, MCP, Database, Privacy, and Package rules |
+| [Native Rules Catalog](docs/RULES.md) | Detailed documentation for Billing, AI/LLM, MCP, Database, Privacy, Compose, and Package rules |
 | [Architecture](docs/ARCHITECTURE.md) | Capability graph, subprocess isolation, deduplication, and bounded `--audit-pack` |
-| [Flagship Blueprint & Roadmap](docs/FLAGSHIP_BLUEPRINT.md) | Comprehensive vision across trading, AI agents, game dev, media pipelines, and the pre-flight plan gate |
+| [Flagship Blueprint & Roadmap](docs/FLAGSHIP_BLUEPRINT.md) | Deep domain roadmap across trading, AI agents, game dev, media pipelines, and the pre-flight plan gate |
 
 ## License
 

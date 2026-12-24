@@ -1,0 +1,45 @@
+name: Refresh Official Binary Pins
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-upstream-pins:
+    name: Refresh & verify official release checksums
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build BerryCheck
+        run: npm run build
+
+      - name: Generate refreshed manifest from official upstream releases
+        run: node dist/cli.js . --refresh-pins > /tmp/binary-pins.generated.ts
+
+      - name: Diff against committed manifest
+        run: |
+          if ! diff -u src/adapters/binary-pins.ts /tmp/binary-pins.generated.ts > /tmp/pins.diff; then
+            echo "Upstream binary pin updates detected:"
+            cat /tmp/pins.diff
+          else
+            echo "All official binary pins are up to date."
+          fi

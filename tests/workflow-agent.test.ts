@@ -198,16 +198,22 @@ describe('Phase 4 Honest Plan Contract verificationStrength', () => {
         ran: true,
       },
     ];
-    const resRan = verifyPlanContract(repo, [], [], statusesWithTaint)!;
+    const resRan = verifyPlanContract(repo, [], [], statusesWithTaint, { languages: ['typescript'] })!;
     const egressRan = resRan.invariants.find((i) => i.id === 'INV-EGRESS-01');
     expect(egressRan?.status).toBe('satisfied');
     expect(egressRan?.verificationStrength).toBe('taint');
 
     const billAst = resRan.invariants.find((i) => i.id === 'INV-BILL-02');
-    expect(billAst?.verificationStrength).toBe('taint');
+    expect(billAst?.status).toBe('satisfied');
+    expect(billAst?.verificationStrength).toBe('ast-proven');
 
     const billAction = resRan.invariants.find((i) => i.id === 'INV-ACT-01');
+    expect(billAction?.status).toBe('satisfied');
     expect(billAction?.verificationStrength).toBe('heuristic');
+
+    const resNoJs = verifyPlanContract(repo, [], [], statusesWithTaint, { languages: ['python'] })!;
+    expect(resNoJs.invariants.find((i) => i.id === 'INV-BILL-02')?.status).toBe('unverified');
+    expect(resNoJs.invariants.find((i) => i.id === 'INV-BILL-02')?.verificationStrength).toBe('unverified');
   });
 });
 

@@ -52,23 +52,41 @@ export function runNativeAnalyzers(
     .filter((f) => !disabled.has(f.ruleId))
     .filter((f) => !diffScoped || f.path === '.' || targetSet.has(f.path));
 
+  const hasJsTs =
+    graph.languages.includes('typescript') || graph.languages.includes('javascript');
+  const hasMcpManifest = graph.allFiles.some((f) =>
+    /(^|\/)(server\.json|\.mcp\.json|mcp\.json)$/i.test(f)
+  );
+  const hasComposeFile = graph.allFiles.some((f) =>
+    /(^|\/)(docker-)?compose\.ya?ml$/i.test(f)
+  );
+
   const assessedCategories = new Set<string>([
     ...agentRes.assessedCategories,
     ...supplyRes.assessedCategories,
   ]);
-  if (graph.surfaces.billing.active) assessedCategories.add('Billing & Revenue Integrity');
-  if (graph.surfaces.aiLlm.active) assessedCategories.add('AI Cost & Agent Safety');
-  if (graph.surfaces.mcp.active) assessedCategories.add('MCP & Tool Boundaries');
-  if (authRes.assessed) assessedCategories.add('Auth & Access Control');
+  if (hasJsTs && graph.surfaces.billing.active) assessedCategories.add('Billing & Revenue Integrity');
+  if (hasJsTs && graph.surfaces.aiLlm.active) assessedCategories.add('AI Cost & Agent Safety');
+  if (graph.surfaces.mcp.active && (hasJsTs || hasMcpManifest)) {
+    assessedCategories.add('MCP & Tool Boundaries');
+  }
+  if (hasJsTs && authRes.assessed) assessedCategories.add('Auth & Access Control');
 
   // Database & Data Safety native rule only inspects SQL migrations
   if (graph.surfaces.authDb.active && graph.targetFiles.some((f) => f.endsWith('.sql'))) {
     assessedCategories.add('Database & Data Safety');
   }
-  if (graph.surfaces.authDb.active || graph.surfaces.publicWeb.active || graph.surfaces.billing.active) {
+  if (
+    hasJsTs &&
+    (graph.surfaces.authDb.active || graph.surfaces.publicWeb.active || graph.surfaces.billing.active)
+  ) {
     assessedCategories.add('Privacy & Compliance');
   }
-  if (graph.surfaces.publicWeb.active || graph.surfaces.cliPackage.active || graph.surfaces.billing.active) {
+  if (
+    hasComposeFile ||
+    (hasJsTs &&
+      (graph.surfaces.publicWeb.active || graph.surfaces.cliPackage.active || graph.surfaces.billing.active))
+  ) {
     assessedCategories.add('Operations & Distribution');
   }
 

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADAPTER_CATALOG, isAllowedByLicensePolicy } from './catalog.ts';
+import { ADAPTER_CATALOG, deriveLicenseCategory, isAllowedByLicensePolicy } from './catalog.ts';
+import { TIER2_EXTRA_ADAPTERS } from './tier2Extras.ts';
 import { DEFAULT_IGNORE_DIRS } from '../config.ts';
 import { isPathIgnored } from '../context.ts';
 import {
@@ -3112,6 +3113,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       };
     },
   },
+  ...TIER2_EXTRA_ADAPTERS,
 ];
 
 function adapterRequiresSurface(adapter: AdapterDescriptor): SurfaceName | null {
@@ -3194,6 +3196,14 @@ function shouldSuppressMissingUnverified(
   if (adapter.id === 'opengrep') {
     if (ranIds.has('semgrep')) return true;
     return false;
+  }
+
+  // C/C++ SAST slot: only warn once if neither clang-tidy nor cppcheck ran.
+  if (adapter.id === 'clang-tidy' && ranIds.has('cppcheck')) {
+    return true;
+  }
+  if (adapter.id === 'cppcheck' && ranIds.has('clang-tidy')) {
+    return true;
   }
 
   // Bearer (legacy Cycode ELv2 opt-in) & snyk-agent-scan/mcp-scan/agents-shipgate are optional enhancers
@@ -3297,6 +3307,7 @@ export async function runExternalAdapters(
         binary: adapter.binary,
         license: adapter.license,
         licenseTier: adapter.licenseTier,
+        licenseCategory: deriveLicenseCategory(adapter.licenseTier),
         category: adapter.category,
         emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
         assessedCategories: [],
@@ -3442,6 +3453,7 @@ export async function inspectAllAdapters(
         binary: adapter.binary,
         license: adapter.license,
         licenseTier: adapter.licenseTier,
+        licenseCategory: deriveLicenseCategory(adapter.licenseTier),
         category: adapter.category,
         emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
         coverageSlot: adapter.coverageSlot,

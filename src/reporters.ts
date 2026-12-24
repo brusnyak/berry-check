@@ -12,6 +12,7 @@ const MAX_LOCKFILE_CVES_IN_PRETTY = 4;
 
 function useColor(): boolean {
   if (process.env.NO_COLOR) return false;
+  if (process.env.FORCE_COLOR && process.env.FORCE_COLOR !== '0') return true;
   return Boolean(process.stdout.isTTY);
 }
 
@@ -544,6 +545,16 @@ export function formatSarifReport(report: ScanReport): string {
 export function formatAgentReport(report: ScanReport): string {
   const failThreshold = SEVERITY_ORDER[report.failOn] ?? 4;
   const rootCauseGroups = groupFindingsByRootCause(report.findings);
+  const toolsRan = report.adapters.filter((a) => a.ran).map((a) => a.id);
+  const valueDigest = {
+    toolsRan,
+    activeSurfaces: Object.entries(report.capabilities.activeSurfaces ?? {})
+      .filter(([, ev]) => Array.isArray(ev) && ev.length > 0)
+      .map(([name]) => name),
+    dedupMerged: report.summary.deduplicatedCount ?? 0,
+    gapsReported: report.summary.unverifiedCount,
+    summary: `Ran ${toolsRan.length} external scanner(s) [${toolsRan.join(', ') || 'none'}] + native checks; merged ${report.summary.deduplicatedCount ?? 0} duplicate(s); ${report.summary.unverifiedCount} unverified gap(s).`,
+  };
   const payload = {
     verdict: report.verdict,
     exitCode: report.exitCode,
@@ -555,6 +566,7 @@ export function formatAgentReport(report: ScanReport): string {
     warningCount: report.summary.warningCount,
     suppressedCount: report.summary.suppressedCount ?? 0,
     unverifiedCount: report.summary.unverifiedCount,
+    valueDigest,
     ...(report.planContract ? { planContract: report.planContract } : {}),
     rootCauseGroups,
     issues: report.findings.map((f) => ({

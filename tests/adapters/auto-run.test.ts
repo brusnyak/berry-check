@@ -170,12 +170,12 @@ describe('--allow-npx CLI defaults', () => {
   });
 });
 
-describe('ADAPTER_CATALOG fetch & install metadata for all 20 integrated external adapters', () => {
+describe('ADAPTER_CATALOG fetch & install metadata for all 30 integrated external adapters', () => {
   const integrated = ADAPTER_CATALOG.filter((e) => e.implemented);
 
-  it('has 20 integrated external adapters matching ADAPTER_REGISTRY (21 including osv-native)', () => {
-    expect(integrated).toHaveLength(20);
-    expect(ADAPTER_REGISTRY).toHaveLength(21);
+  it('has 30 integrated external adapters matching ADAPTER_REGISTRY (31 including osv-native)', () => {
+    expect(integrated).toHaveLength(30);
+    expect(ADAPTER_REGISTRY).toHaveLength(31);
     for (const entry of integrated) {
       expect(entry.installCommand, `${entry.id} has installCommand`).toBeTruthy();
     }
@@ -199,7 +199,7 @@ describe('ADAPTER_CATALOG fetch & install metadata for all 20 integrated externa
   });
 
   it('gives Node fetchable adapters npx --yes commands', () => {
-    for (const id of ['ai-shipcheck', 'tsc', 'pnpm-audit', 'promptfoo']) {
+    for (const id of ['ai-shipcheck', 'tsc', 'pnpm-audit', 'promptfoo', 'biome', 'oxlint', 'lockfile-lint', 'secretlint']) {
       const entry = integrated.find((e) => e.id === id)!;
       expect(entry.npxCommand).toMatch(/^npx --yes /);
     }
@@ -301,20 +301,20 @@ describe('real resolveBinary() fallback resolution', () => {
   });
 });
 
-describe('auto-run coverage across all 21 integrated adapters', () => {
+describe('auto-run coverage across all 31 integrated adapters', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockLocalBins.clear();
     process.env.PATH = originalPath;
   });
 
-  it('auto-runs all 21 integrated adapters on a polyglot repo when runtimes are available', async () => {
+  it('auto-runs all 31 integrated adapters on a polyglot repo when runtimes are available', async () => {
     const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'berrycheck-polyglot-'));
     tempDirs.push(tmpRepo);
     fs.writeFileSync(path.join(tmpRepo, 'run.hitlog.jsonl'), '', 'utf8');
 
-    // Only runtimes + built-in npm + standalone opengrep/cargo-audit are present; no other adapter binaries installed locally.
-    for (const bin of ['npx', 'uvx', 'go', 'npm', 'opengrep', 'cargo-audit']) {
+    // Only runtimes + built-in npm + standalone CLIs are present; no other adapter binaries installed locally.
+    for (const bin of ['npx', 'uvx', 'go', 'npm', 'opengrep', 'cargo-audit', 'cargo', 'hadolint', 'shellcheck', 'clang-tidy', 'cppcheck']) {
       mockLocalBins.add(bin);
     }
 
@@ -390,6 +390,22 @@ describe('auto-run coverage across all 21 integrated adapters', () => {
         return { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 10 };
       }
 
+      if (joined.includes('lockfile-lint')) {
+        return { exitCode: 0, stdout: JSON.stringify({ errors: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('oxlint')) {
+        return { exitCode: 0, stdout: JSON.stringify({ diagnostics: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('secretlint')) {
+        return { exitCode: 0, stdout: '[]', stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('clang-tidy') || joined.includes('cppcheck')) {
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 10 };
+      }
+
       if (joined.includes('npm') && !joined.includes('pnpm')) {
         return { exitCode: 0, stdout: JSON.stringify({ vulnerabilities: {} }), stderr: '', timedOut: false, durationMs: 10 };
       }
@@ -414,13 +430,29 @@ describe('auto-run coverage across all 21 integrated adapters', () => {
         return { exitCode: 0, stdout: '1 passed in 0.01s', stderr: '', timedOut: false, durationMs: 10 };
       }
 
+      if (joined.includes('biome')) {
+        return { exitCode: 0, stdout: JSON.stringify({ diagnostics: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('clippy')) {
+        return { exitCode: 0, stdout: JSON.stringify({ reason: 'build-finished', success: true }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('kubeconform')) {
+        return { exitCode: 0, stdout: JSON.stringify({ resources: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('hadolint') || joined.includes('shellcheck')) {
+        return { exitCode: 0, stdout: '[]', stderr: '', timedOut: false, durationMs: 10 };
+      }
+
       return { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 10 };
     });
 
     const graph = makeGraph({
       rootDir: tmpRepo,
-      languages: ['typescript', 'javascript', 'python', 'go', 'rust'],
-      packageManagers: ['npm', 'pnpm', 'pip', 'go', 'cargo'],
+      languages: ['typescript', 'javascript', 'python', 'go', 'rust', 'c'],
+      packageManagers: ['npm', 'pnpm', 'pip', 'go', 'cargo', 'cmake'],
       hasContainersOrIaC: true,
       surfaces: {
         billing: { active: true, evidence: ['dependency:stripe'] },
@@ -443,17 +475,23 @@ describe('auto-run coverage across all 21 integrated adapters', () => {
         'go.mod',
         'Cargo.toml',
         'Cargo.lock',
+        'main.c',
+        'CMakeLists.txt',
         'requirements.txt',
         'tsconfig.json',
         'package.json',
         'package-lock.json',
         'pnpm-lock.yaml',
         '.mcp.json',
+        '.secretlintrc.json',
         'promptfooconfig.yaml',
         'Dockerfile',
+        'biome.json',
+        'k8s/deploy.yaml',
+        'scripts/check.sh',
         'run.hitlog.jsonl',
       ],
-      targetFiles: ['src/cli.ts', 'app.py', 'main.go'],
+      targetFiles: ['src/cli.ts', 'app.py', 'main.go', 'main.c'],
     });
 
     const result = await runExternalAdapters(
@@ -462,7 +500,7 @@ describe('auto-run coverage across all 21 integrated adapters', () => {
       makeOptions({ targetDir: tmpRepo, exec: true })
     );
 
-    expect(result.statuses).toHaveLength(21);
+    expect(result.statuses).toHaveLength(31);
     for (const s of result.statuses) {
       expect(s.applicable, `${s.id} should be applicable`).toBe(true);
       expect(s.ran, `${s.id} should have run (skippedReason=${s.skippedReason})`).toBe(true);

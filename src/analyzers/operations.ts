@@ -201,5 +201,125 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
     }
   }
 
+  // 5. Docker Compose Runtime Hygiene (:latest tags, missing healthcheck, 0.0.0.0 binds)
+  const composeFiles = graph.allFiles.filter((f) =>
+    /(^|\/)(docker-)?compose\.ya?ml$/i.test(f)
+  );
+  for (const rel of composeFiles) {
+    const content = readCachedText(graph, rel);
+    if (!content) continue;
+    const lines = content.split(/\r?\n/);
+
+    let inServices = false;
+    let serviceIndent = -1;
+    let currentService: { name: string; line: number; hasHealthcheck: boolean } | null = null;
+    const services: Array<{ name: string; line: number; hasHealthcheck: boolean }> = [];
+
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const indent = raw.search(/\S/);
+
+      if (indent === 0 && /^services\s*:/.test(trimmed)) {
+        inServices = true;
+        serviceIndent = -1;
+        continue;
+      }
+      if (indent === 0 && !/^services\s*:/.test(trimmed)) {
+        inServices = false;
+        if (currentService) {
+          services.push(currentService);
+          currentService = null;
+        }
+      }
+
+      if (inServices && indent > 0) {
+        if (serviceIndent === -1 && /^[a-zA-Z0-9_.-]+\s*:/.test(trimmed)) {
+          serviceIndent = indent;
+        }
+        if (indent === serviceIndent && /^[a-zA-Z0-9_.-]+\s*:/.test(trimmed)) {
+          if (currentService) services.push(currentService);
+          currentService = {
+            name: trimmed.split(':')[0].trim(),
+            line: i + 1,
+            hasHealthcheck: false,
+          };
+          continue;
+        }
+        if (currentService && indent > serviceIndent && /^healthcheck\s*:/.test(trimmed)) {
+          currentService.hasHealthcheck = true;
+        }
+      }
+
+      const imgMatch = trimmed.match(/^image\s*:\s*['"]?([^'"\s#]+)['"]?/);
+      if (imgMatch) {
+        const ref = imgMatch[1];
+        const hasDigest = ref.includes('@sha256:');
+        const lastSlash = ref.lastIndexOf('/');
+        const tagPart = ref.indexOf(':', lastSlash + 1);
+        const isLatest = !hasDigest && (tagPart === -1 || ref.slice(tagPart + 1).toLowerCase() === 'latest');
+        if (isLatest) {
+          findings.push({
+            id: `OPS-COMPOSE-IMG-${rel}:${i + 1}`,
+            ruleId: 'berry:compose-latest-image',
+            title: `Container image "${ref}" is unpinned or uses :latest`,
+            description: `Service image at ${rel}:${i + 1} is mutable (${ref}), risking non-reproducible deploys and surprise breaking updates.`,
+            category: 'Operations & Distribution',
+            severity: 'medium',
+            confidence: 0.92,
+            path: rel,
+            line: i + 1,
+            snippet: trimmed.slice(0, 140),
+            findingClass: 'compose-latest-image',
+            dedupKey: `${rel}:${i + 1}:compose-latest-image`,
+            detectedBy: ['berry-check'],
+            remediation: 'Pin the image to an explicit minor/patch version tag or immutable `@sha256:...` digest.',
+          });
+        }
+      }
+
+      if (/^-\s*['"]?0\.0\.0\.0:\d+:\d+/.test(trimmed)) {
+        findings.push({
+          id: `OPS-COMPOSE-BIND-${rel}:${i + 1}`,
+          ruleId: 'berry:compose-wildcard-bind',
+          title: 'Compose port mapping binds directly to 0.0.0.0',
+          description: `Port mapping at ${rel}:${i + 1} exposes the service on all host network interfaces (0.0.0.0), bypassing loopback-only access.`,
+          category: 'Security & Secrets',
+          severity: 'medium',
+          confidence: 0.9,
+          path: rel,
+          line: i + 1,
+          snippet: trimmed.slice(0, 140),
+          findingClass: 'compose-wildcard-bind',
+          dedupKey: `${rel}:${i + 1}:compose-wildcard-bind`,
+          detectedBy: ['berry-check'],
+          remediation: 'Bind local/internal ports to `127.0.0.1:<host>:<container>` or route external traffic through a TLS reverse proxy.',
+        });
+      }
+    }
+
+    if (currentService) services.push(currentService);
+    for (const svc of services) {
+      if (!svc.hasHealthcheck) {
+        findings.push({
+          id: `OPS-COMPOSE-HC-${rel}:${svc.line}-${svc.name}`,
+          ruleId: 'berry:compose-missing-healthcheck',
+          title: `Compose service "${svc.name}" has no healthcheck defined`,
+          description: `Service "${svc.name}" in ${rel}:${svc.line} lacks a healthcheck block, so orchestrators cannot detect wedged processes or gate readiness.`,
+          category: 'Operations & Distribution',
+          severity: 'low',
+          confidence: 0.85,
+          path: rel,
+          line: svc.line,
+          findingClass: 'compose-missing-healthcheck',
+          dedupKey: `${rel}:${svc.line}:compose-missing-healthcheck:${svc.name}`,
+          detectedBy: ['berry-check'],
+          remediation: `Add a \`healthcheck:\` probe (test, interval, timeout, retries) to service "${svc.name}".`,
+        });
+      }
+    }
+  }
+
   return findings;
 }

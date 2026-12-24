@@ -356,6 +356,181 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     notes: 'Parses existing Garak .hitlog.jsonl artifacts; does not launch unconfigured live probes.',
   },
   {
+    id: 'biome',
+    name: 'Biome',
+    binary: 'biome',
+    repo: 'biomejs/biome',
+    license: 'MIT OR Apache-2.0',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'JS/TS/JSON fast linting & static correctness checks',
+    outputFlags: 'check --reporter=json',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: 'npx --yes @biomejs/biome',
+    installCommand: 'npm i -D @biomejs/biome',
+    notes: 'Dual MIT/Apache-2.0 single-binary JS/TS linter; activated when biome.json(c) exists.',
+  },
+  {
+    id: 'clippy',
+    name: 'Clippy',
+    binary: 'cargo',
+    repo: 'rust-lang/rust-clippy',
+    license: 'MIT OR Apache-2.0',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'Rust AST correctness, safety & idiom linter',
+    outputFlags: 'clippy --message-format=json',
+    executionClass: 'code-exec',
+    supportsDiff: false,
+    implemented: true,
+    installCommand: 'rustup component add clippy',
+    notes: 'Official Rust linter; requires --exec because cargo clippy runs build scripts and proc macros.',
+  },
+  {
+    id: 'kubeconform',
+    name: 'Kubeconform',
+    binary: 'kubeconform',
+    repo: 'yannh/kubeconform',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'Kubernetes YAML manifest schema validation against OpenAPI',
+    outputFlags: '-output json -summary',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: 'go run github.com/yannh/kubeconform/cmd/kubeconform@latest',
+    installCommand: 'brew install kubeconform || go install github.com/yannh/kubeconform/cmd/kubeconform@latest',
+    notes: 'Apache-2.0 Kubernetes schema validator; complements Trivy KSV-* security checks.',
+  },
+  {
+    id: 'hadolint',
+    name: 'Hadolint',
+    binary: 'hadolint',
+    repo: 'hadolint/hadolint',
+    license: 'GPL-3.0',
+    licenseTier: 'copyleft-cli',
+    licenseCategory: 'copyleft-cli-subprocess',
+    saasAllowed: true,
+    domain: 'Dockerfile AST best-practice & security linter',
+    outputFlags: '-f json <Dockerfile>',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    installCommand: 'brew install hadolint',
+    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+  },
+  {
+    id: 'shellcheck',
+    name: 'ShellCheck',
+    binary: 'shellcheck',
+    repo: 'koalaman/shellcheck',
+    license: 'GPL-3.0',
+    licenseTier: 'copyleft-cli',
+    licenseCategory: 'copyleft-cli-subprocess',
+    saasAllowed: true,
+    domain: 'Bash / POSIX shell script static analyzer',
+    outputFlags: '-f json <scripts...>',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    installCommand: 'brew install shellcheck || apt-get install shellcheck',
+    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+  },
+  {
+    id: 'oxlint',
+    name: 'Oxlint',
+    binary: 'oxlint',
+    repo: 'oxc-project/oxc',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'Rust-speed JS/TS correctness & bug-pattern linter (official npm)',
+    outputFlags: '--format=json .',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    implemented: true,
+    npxCommand: 'npx --yes oxlint',
+    installCommand: 'npm i -D oxlint',
+    notes: 'Official first-party MIT npm package; fast zero-config npx linter for JS/TS.',
+  },
+  {
+    id: 'lockfile-lint',
+    name: 'lockfile-lint',
+    binary: 'lockfile-lint',
+    repo: 'lirantal/lockfile-lint',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'npm/yarn lockfile registry host & HTTPS integrity auditing (official npm)',
+    outputFlags: '--allowed-hosts npm --validate-https --format json',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: 'npx --yes lockfile-lint',
+    installCommand: 'npm i -D lockfile-lint',
+    notes: 'Official first-party Apache-2.0 npm package guarding against tampered lockfile registries.',
+  },
+  {
+    id: 'secretlint',
+    name: 'Secretlint',
+    binary: 'secretlint',
+    repo: 'secretlint/secretlint',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'Pluggable credential & token scanner for JS/TS repos (official npm)',
+    outputFlags: '--format json',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: 'npx --yes secretlint',
+    installCommand: 'npm i -D secretlint @secretlint/secretlint-rule-preset-recommend',
+    notes: 'Official first-party MIT npm package; activates when .secretlintrc* or secretlint dep is present.',
+  },
+  {
+    id: 'clang-tidy',
+    name: 'clang-tidy',
+    binary: 'clang-tidy',
+    repo: 'llvm/llvm-project',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    licenseCategory: 'permissive',
+    saasAllowed: true,
+    domain: 'C/C++ LLVM static analyzer & bugprone/cert checks',
+    outputFlags: '-checks=bugprone-*,cert-*,clang-analyzer-*',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    installCommand: 'brew install llvm || apt-get install clang-tidy',
+    notes: 'Permissive Apache-2.0 LLVM CLI; runs only when installed locally. Missing C/C++ analysis reports unverified.',
+  },
+  {
+    id: 'cppcheck',
+    name: 'Cppcheck',
+    binary: 'cppcheck',
+    repo: 'danmar/cppcheck',
+    license: 'GPL-3.0',
+    licenseTier: 'copyleft-cli',
+    licenseCategory: 'copyleft-cli-subprocess',
+    saasAllowed: true,
+    domain: 'C/C++ memory-safety, buffer-overflow & UB static analyzer',
+    outputFlags: '--enable=warning,portability --template=...',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    implemented: true,
+    installCommand: 'brew install cppcheck || apt-get install cppcheck',
+    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+  },
+  {
     id: 'shipcheck-cli',
     name: 'shipcheck-cli',
     binary: 'shipcheck-cli',
@@ -417,6 +592,14 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
   },
 ];
 
+export function deriveLicenseCategory(
+  tier: AdapterCatalogEntry['licenseTier']
+): NonNullable<AdapterCatalogEntry['licenseCategory']> {
+  if (tier === 'copyleft-cli') return 'copyleft-cli-subprocess';
+  if (tier === 'source-available-local-only') return 'source-available-local-only';
+  return 'permissive';
+}
+
 export function isAllowedByLicensePolicy(
   tier: AdapterCatalogEntry['licenseTier'],
   policy: LicensePolicy
@@ -430,21 +613,23 @@ export function isAllowedByLicensePolicy(
 export function formatAdapterCatalogPretty(policy: LicensePolicy): string {
   const lines: string[] = [];
   lines.push(`BerryCheck Adaptive Adapter & License Catalog (policy: ${policy})`);
+  lines.push('  Note: Bundled core is Apache-2.0. Copyleft CLIs (LGPL-2.1, GPL-3.0) run strictly as isolated subprocesses.');
   lines.push('');
   for (const entry of ADAPTER_CATALOG) {
     const allowed = isAllowedByLicensePolicy(entry.licenseTier, policy);
     const impl = entry.implemented ? 'INTEGRATED' : 'CANDIDATE ';
     const pol = allowed ? 'ALLOWED' : 'BLOCKED';
+    const lcat = entry.licenseCategory ?? deriveLicenseCategory(entry.licenseTier);
     lines.push(
-      `  [${impl}] [${pol}] ${entry.id.padEnd(14)} ${entry.license.padEnd(32)} ${entry.domain}`
+      `  [${impl}] [${pol}] ${entry.id.padEnd(15)} ${entry.license.padEnd(32)} ${entry.domain}`
     );
-    lines.push(`                        Repo: ${entry.repo} · Flags: ${entry.outputFlags}`);
+    lines.push(`                         Class: ${lcat} · Repo: ${entry.repo} · Flags: ${entry.outputFlags}`);
     if (entry.npxCommand || entry.installCommand) {
       lines.push(
-        `                        Fetch: ${entry.npxCommand ?? 'n/a'} · Install: ${entry.installCommand ?? 'n/a'}`
+        `                         Fetch: ${entry.npxCommand ?? 'n/a'} · Install: ${entry.installCommand ?? 'n/a'}`
       );
     }
-    lines.push(`                        Note: ${entry.notes}`);
+    lines.push(`                         Note: ${entry.notes}`);
   }
   return lines.join('\n');
 }

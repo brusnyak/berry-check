@@ -94,6 +94,28 @@ rules:
       - pattern: request.args.get(...)
       - pattern: request.json
       - pattern: request.form.get(...)
+      - pattern: request.GET.get(...)
+      - pattern: request.GET[...]
+      - pattern: request.POST.get(...)
+      - pattern: request.POST[...]
+      - pattern: request.body
+      - pattern: await $REQ.json()
+      - pattern: await $REQ.body()
+      - pattern: $REQ.query_params.get(...)
+      - pattern: $REQ.query_params[...]
+      - pattern: $REQ.path_params.get(...)
+      - patterns:
+          - pattern: $PARAM
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              def $FN(..., $PARAM: str, ...):
+                ...
+      - patterns:
+          - pattern: $PARAM
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              async def $FN(..., $PARAM: str, ...):
+                ...
     pattern-sanitizers:
       - pattern: is_allowed_url(...)
       - pattern: validate_url(...)
@@ -118,6 +140,27 @@ rules:
       - pattern: request.args.get(...)
       - pattern: request.json
       - pattern: request.form.get(...)
+      - pattern: request.GET.get(...)
+      - pattern: request.GET[...]
+      - pattern: request.POST.get(...)
+      - pattern: request.POST[...]
+      - pattern: request.body
+      - pattern: await $REQ.json()
+      - pattern: await $REQ.body()
+      - pattern: $REQ.query_params.get(...)
+      - pattern: $REQ.query_params[...]
+      - patterns:
+          - pattern: $PARAM
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              def $FN(..., $PARAM: str, ...):
+                ...
+      - patterns:
+          - pattern: $PARAM
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              async def $FN(..., $PARAM: str, ...):
+                ...
     pattern-sinks:
       - pattern: subprocess.run($SINK, ..., shell=True, ...)
       - pattern: subprocess.Popen($SINK, ..., shell=True, ...)

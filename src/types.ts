@@ -13,6 +13,11 @@ export type ExecutionClass = 'static-read' | 'code-exec' | 'network-probe';
 
 export type LicenseTier = 'permissive' | 'copyleft-cli' | 'source-available-local-only';
 
+export type LicenseCategory =
+  | 'permissive'
+  | 'copyleft-cli-subprocess'
+  | 'source-available-local-only';
+
 export type LicensePolicy = 'local-byo' | 'oss-only';
 
 export type SurfaceName =
@@ -140,6 +145,7 @@ export interface CliOptions {
     | 'rules'
     | 'adapters'
     | 'plan'
+    | 'roast'
     | 'mcp'
     | 'help'
     | 'version';
@@ -165,24 +171,29 @@ export interface CliOptions {
   includeDev?: boolean;
   baselinePath?: string;
   writeBaselinePath?: string;
+  roastRepro?: boolean;
   initAgent?: 'claude' | 'cursor' | 'codex' | 'all';
   initHooks?: boolean;
   initCi?: boolean;
   initMcp?: boolean;
+  initChecklist?: boolean;
   adapters?: string[];
   categories?: string[];
 }
 
+export type PlanSurface = SurfaceName | 'supplyChain' | 'egress' | 'iacContainer';
+
 export interface PlanInvariant {
   id: string;
-  surface: SurfaceName | 'supplyChain' | 'egress';
+  surface: PlanSurface;
   category: string;
   severity: Exclude<Severity, 'warning'>;
   assertion: string;
   targetHints: string[];
   verifier: string;
   status?: 'satisfied' | 'violated' | 'unverified';
-  verificationStrength?: 'ast-proven' | 'taint' | 'heuristic' | 'unverified';
+  verificationStrength?: 'ast-proven' | 'taint' | 'adapter' | 'heuristic' | 'unverified';
+  verificationBasis?: string;
 }
 
 export interface PlanContract {
@@ -196,6 +207,60 @@ export interface PlanContract {
   invariants: PlanInvariant[];
 }
 
+export interface RoastHygieneIssue {
+  id: string;
+  severity: 'high' | 'medium' | 'low';
+  kind: 'negation-conflict' | 'ambiguous-claim' | 'missing-threshold' | 'external-path' | 'orphan-rule' | 'license-conflict';
+  message: string;
+  evidence?: string;
+}
+
+export interface RoastCoverageEntry {
+  invariantId: string;
+  surface: PlanSurface;
+  verifiable: boolean;
+  strength: 'ast-proven' | 'taint' | 'adapter' | 'heuristic' | 'unverified';
+  basis: string;
+  missingTools: string[];
+}
+
+export interface RoastReproResult {
+  fixtureId: string;
+  invariantId: string;
+  ruleId: string;
+  polarity: 'positive' | 'negative';
+  expectedDetected: boolean;
+  actualDetected: boolean;
+  passed: boolean;
+  skipped?: boolean;
+  skippedReason?: string;
+  durationMs: number;
+}
+
+export interface RoastReport {
+  tool: 'berry-check';
+  version: string;
+  specFile: string;
+  specHash: string;
+  timestamp: string;
+  verdict: 'VERIFIED' | 'GAPS FOUND' | 'CONTRADICTIONS FOUND';
+  exitCode: 0 | 1;
+  detectedPlanSurfaces: string[];
+  repoLanguages: string[];
+  hygieneIssues: RoastHygieneIssue[];
+  coverage: RoastCoverageEntry[];
+  reproRan: boolean;
+  reproResults: RoastReproResult[];
+  summary: {
+    hygieneIssues: number;
+    verifiableInvariants: number;
+    unverifiedInvariants: number;
+    reproPassed: number;
+    reproFailed: number;
+    reproSkipped: number;
+  };
+}
+
 export interface AdapterCatalogEntry {
   id: string;
   name: string;
@@ -203,6 +268,7 @@ export interface AdapterCatalogEntry {
   repo: string;
   license: string;
   licenseTier: LicenseTier;
+  licenseCategory?: LicenseCategory;
   saasAllowed: boolean;
   domain: string;
   outputFlags: string;
@@ -221,6 +287,7 @@ export interface AdapterStatus {
   binary: string;
   license: string;
   licenseTier: LicenseTier;
+  licenseCategory?: LicenseCategory;
   available: boolean;
   resolutionTier?: ResolutionTier;
   outcome?: AdapterOutcome;

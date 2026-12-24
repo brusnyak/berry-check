@@ -115,6 +115,7 @@ describe('Read-only MCP stdio oracle', () => {
     expect(tools.map((t) => t.name)).toEqual([
       'berrycheck_inspect_capabilities',
       'berrycheck_validate_plan',
+      'berrycheck_roast_plan',
       'berrycheck_verify_diff',
       'berrycheck_check_files',
       'berrycheck_explain_rule',

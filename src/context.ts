@@ -519,6 +519,8 @@ export async function buildCapabilityGraph(
     if (file.endsWith('.sql')) languages.add('sql');
     if (file.endsWith('.sh')) languages.add('shell');
     if (file.endsWith('.rs')) languages.add('rust');
+    if (/\.(c|h)$/i.test(file)) languages.add('c');
+    if (/\.(cpp|cc|cxx|hpp|hh|hxx)$/i.test(file)) languages.add('cpp');
   }
 
   if (allFiles.some((f) => /(^|\/)package-lock\.json$/.test(f))) packageManagers.add('npm');
@@ -531,6 +533,13 @@ export async function buildCapabilityGraph(
   if (allFiles.some((f) => /(^|\/)poetry\.lock$/.test(f))) packageManagers.add('poetry');
   if (goMod || allFiles.some((f) => /(^|\/)go\.(?:mod|sum)$/.test(f))) packageManagers.add('go');
   if (allFiles.some((f) => /(^|\/)Cargo\.(?:toml|lock)$/.test(f))) packageManagers.add('cargo');
+  if (allFiles.some((f) => /(^|\/)CMakeLists\.txt$/i.test(f))) packageManagers.add('cmake');
+  if (
+    (languages.has('c') || languages.has('cpp')) &&
+    allFiles.some((f) => /(^|\/)(GNU)?[Mm]akefile(\.am|\.in)?$/.test(f))
+  ) {
+    packageManagers.add('make');
+  }
 
   const hasContainersOrIaC = allFiles.some((f) =>
     /(^|\/)(Dockerfile(\.[^/]+)?|(docker-)?compose\.ya?ml|Chart\.yaml)$|\.tf$/i.test(f)
@@ -544,6 +553,12 @@ export async function buildCapabilityGraph(
   const depNames = Object.keys(pkgDeps).map((d) => d.toLowerCase());
   const pyManifestText = `${pyprojectToml ?? ''}\n${requirementsTxt ?? ''}`.toLowerCase();
 
+  const hasPythonDep = (pkg: string): boolean => {
+    const escaped = pkg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(?:^|[\\s,;"'\\[\\]])${escaped}(?=$|[\\s=<>!~;,"'\\[\\]#@])`, 'im');
+    return re.test(pyManifestText);
+  };
+
   // Detect frameworks
   if (depNames.includes('next')) frameworks.add('nextjs');
   if (depNames.includes('react')) frameworks.add('react');
@@ -551,9 +566,9 @@ export async function buildCapabilityGraph(
   if (depNames.includes('fastify')) frameworks.add('fastify');
   if (depNames.includes('hono')) frameworks.add('hono');
   if (depNames.includes('@nestjs/core')) frameworks.add('nestjs');
-  if (pyManifestText.includes('fastapi')) frameworks.add('fastapi');
-  if (pyManifestText.includes('django')) frameworks.add('django');
-  if (pyManifestText.includes('flask')) frameworks.add('flask');
+  if (hasPythonDep('fastapi')) frameworks.add('fastapi');
+  if (hasPythonDep('django')) frameworks.add('django');
+  if (hasPythonDep('flask')) frameworks.add('flask');
 
   // Build evidence-driven surfaces
   const surfaces: Record<SurfaceName, SurfaceSignal> = {
@@ -567,7 +582,7 @@ export async function buildCapabilityGraph(
 
   const billingDeps = ['stripe', '@stripe/stripe-js', '@polar-sh/sdk', '@paddle/paddle-node-sdk', 'lemonsqueezy'];
   for (const dep of billingDeps) {
-    if (depNames.includes(dep) || pyManifestText.includes(dep)) {
+    if (depNames.includes(dep) || hasPythonDep(dep)) {
       surfaces.billing.evidence.push(`dependency:${dep}`);
     }
   }
@@ -588,7 +603,7 @@ export async function buildCapabilityGraph(
     'promptfoo',
   ];
   for (const dep of aiDeps) {
-    if (depNames.includes(dep) || pyManifestText.includes(dep)) {
+    if (depNames.includes(dep) || (dep !== 'ai' && hasPythonDep(dep))) {
       surfaces.aiLlm.evidence.push(`dependency:${dep}`);
     }
   }
@@ -602,7 +617,7 @@ export async function buildCapabilityGraph(
     if (surfaces.mcp.evidence.length < 5) surfaces.mcp.evidence.push(`manifest:${cfg}`);
   }
   for (const dep of ['@modelcontextprotocol/sdk', 'fastmcp', 'mcp']) {
-    if (depNames.includes(dep) || pyManifestText.includes(dep)) {
+    if (depNames.includes(dep) || hasPythonDep(dep)) {
       surfaces.mcp.evidence.push(`dependency:${dep}`);
     }
   }
@@ -671,7 +686,7 @@ export async function buildCapabilityGraph(
     'python-jose',
   ];
   for (const dep of dbAuthDeps) {
-    if (depNames.includes(dep) || pyManifestText.includes(dep)) {
+    if (depNames.includes(dep) || hasPythonDep(dep)) {
       surfaces.authDb.evidence.push(`dependency:${dep}`);
     }
   }

@@ -23,6 +23,31 @@ export function collectBaselineUnverifiedChecks(
     });
   }
 
+  const hasJsTs =
+    graph.languages.includes('typescript') || graph.languages.includes('javascript');
+
+  if (graph.surfaces.billing.active && !hasJsTs) {
+    unverifiedChecks.push({
+      id: 'UNV-NONJS-BILLING',
+      check: 'Non-JS/TS Billing & Webhook Integrity',
+      category: 'Billing & Revenue Integrity',
+      reason: `Billing surface detected on [${graph.languages.join(', ') || 'non-JS'}], but BerryCheck native Stripe/webhook AST checks cover JS/TS only.`,
+      howToVerify: 'Verify webhook signature checks, raw-body handling, idempotency, and server-side pricing with integration tests.',
+      source: 'surface:billing',
+    });
+  }
+
+  if (graph.surfaces.aiLlm.active && !hasJsTs) {
+    unverifiedChecks.push({
+      id: 'UNV-NONJS-AI',
+      check: 'Non-JS/TS AI Cost & Agent Safety',
+      category: 'AI Cost & Agent Safety',
+      reason: `AI/LLM surface detected on [${graph.languages.join(', ') || 'non-JS'}], but BerryCheck native token-limit/loop AST checks cover JS/TS only.`,
+      howToVerify: 'Verify max_tokens bounds, rate limits, spend caps, and tool allowlists with framework-native tests.',
+      source: 'surface:aiLlm',
+    });
+  }
+
   if (graph.surfaces.billing.active) {
     runtimeReminders.push({
       id: 'REM-BILLING-LIVE-WEBHOOK',

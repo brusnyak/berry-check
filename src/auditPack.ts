@@ -177,16 +177,36 @@ export async function runAiReview(pack: AuditPack): Promise<string> {
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-4-hydrogen',
-    system_instruction:
-      'You are a principal application security and production-readiness reviewer. Analyze the provided BerryCheck audit pack concisely: highlight top systemic risks, cross-cutting blind spots across billing/AI/MCP/auth, and exact next remediation actions in crisp Markdown.',
-    input: JSON.stringify(pack, null, 2),
-    generation_config: {
-      max_output_tokens: 4096,
-    },
-    store: false,
-  });
+  try {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-2.5-flash',
+      system_instruction:
+        'You are a principal application security and production-readiness reviewer. Analyze the provided BerryCheck audit pack concisely: highlight top systemic risks, cross-cutting blind spots across billing/AI/MCP/auth, and exact next remediation actions in crisp Markdown.',
+      input: JSON.stringify(pack, null, 2),
+      generation_config: {
+        max_output_tokens: 4096,
+      },
+      store: false,
+    });
+    if (interaction.output_text?.trim()) {
+      return interaction.output_text.trim();
+    }
+  } catch (err: unknown) {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `You are a principal application security and production-readiness reviewer. Analyze the provided BerryCheck audit pack concisely: highlight top systemic risks, cross-cutting blind spots across billing/AI/MCP/auth, and exact next remediation actions in crisp Markdown.\n\nAudit Pack Data:\n${JSON.stringify(pack, null, 2)}`,
+      });
+      if (response.text?.trim()) {
+        return response.text.trim();
+      }
+    } catch (fallbackErr: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const fallbackMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+      return `AI review encountered an error: ${msg || fallbackMsg}`;
+    }
+  }
 
-  return interaction.output_text?.trim() || 'No AI review output returned.';
+  return 'No AI review output returned.';
 }
+

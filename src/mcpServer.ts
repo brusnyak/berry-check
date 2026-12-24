@@ -16,6 +16,7 @@ import readline from 'node:readline';
 import { runDoctor } from './doctor.ts';
 import { BERRYCHECK_VERSION, formatAgentReport, runCheckFiles, runScan } from './index.ts';
 import { runPlanGate } from './plan.ts';
+import { runRoastAudit } from './roast.ts';
 import { explainRule } from './rules.ts';
 
 interface JsonRpcRequest {
@@ -47,6 +48,21 @@ const TOOLS = [
       properties: {
         planMarkdown: { type: 'string', description: 'Inline markdown plan or specification.' },
         specPath: { type: 'string', description: 'Relative path to a spec markdown file inside the workspace root.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'berrycheck_roast_plan',
+    description:
+      'Audit a markdown plan for hygiene issues, negated/ambiguous claims, orphan rules, and honest verifier coverage (read-only; optional ephemeral repro fixtures).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        planMarkdown: { type: 'string', description: 'Inline markdown plan or specification.' },
+        specPath: { type: 'string', description: 'Relative path to a spec markdown file inside the workspace root.' },
+        repro: { type: 'boolean', description: 'Run ephemeral positive/negative native fixture reproductions (default: false).' },
+        ossOnly: { type: 'boolean', description: 'Audit against --oss-only license policy (default: false).' },
       },
       additionalProperties: false,
     },
@@ -203,6 +219,36 @@ export async function handleMcpRequest(
           id,
           result: {
             content: [{ type: 'text', text: JSON.stringify(planRes.contract, null, 2) }],
+          },
+        };
+      }
+
+      if (toolName === 'berrycheck_roast_plan') {
+        const repro = Boolean(args.repro);
+        const ossOnly = Boolean(args.ossOnly);
+        let report;
+        if (typeof args.planMarkdown === 'string') {
+          report = await runRoastAudit(
+            rootReal,
+            { markdown: args.planMarkdown },
+            { repro, ossOnly, version: BERRYCHECK_VERSION }
+          );
+        } else if (typeof args.specPath === 'string') {
+          const safeSpec = resolveSafeWorkspacePath(rootReal, args.specPath);
+          const relSpec = path.relative(rootReal, safeSpec);
+          report = await runRoastAudit(
+            rootReal,
+            { specPath: relSpec },
+            { repro, ossOnly, version: BERRYCHECK_VERSION }
+          );
+        } else {
+          throw new Error('Provide either planMarkdown or specPath.');
+        }
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            content: [{ type: 'text', text: JSON.stringify(report, null, 2) }],
           },
         };
       }

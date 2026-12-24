@@ -18,13 +18,16 @@ import {
   formatMarkdownReport,
   formatPlanContractPretty,
   formatPrettyReport,
+  formatRoastReportPretty,
   formatRulesListPretty,
   formatSarifReport,
+  generateEvidenceChecklist,
   initConfigFile,
   initWorkflows,
   runCheckFiles,
   runDoctor,
   runPlanGate,
+  runRoastAudit,
   runScan,
   startMcpStdioServer,
 } from './index.ts';
@@ -33,7 +36,7 @@ import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.
 
 dotenv.config({ quiet: true });
 
-const HELP_TEXT = `
+export const HELP_TEXT = `
 berry-check v${BERRYCHECK_VERSION} — Multi-language code governance, AI/MCP & business readiness ship gate
 
 Usage:
@@ -41,11 +44,12 @@ Usage:
   npx berry-check check-files <paths...> [--format agent|json|pretty]
   npx berry-check doctor [path] [--format json|pretty]
   npx berry-check plan <spec.md> [path] [--format json|pretty]
+  npx berry-check roast <spec.md> [path] [--repro] [--oss-only] [--format json|pretty|agent]
   npx berry-check mcp [path]
   npx berry-check explain <rule-id>
   npx berry-check rules [--format json|pretty]
   npx berry-check adapters [--oss-only] [--format json|pretty]
-  npx berry-check init [path] [--agent claude|cursor|codex|all] [--hooks] [--ci] [--mcp]
+  npx berry-check init [path] [--agent claude|cursor|codex|all] [--hooks] [--ci] [--mcp] [--checklist]
 
 Options:
   --full                   Scan entire repository (default)
@@ -65,10 +69,12 @@ Options:
   --include-dev            Include devDependencies when auditing JS lockfiles
   --baseline [path]        Compare against .berrycheck-baseline.json (or custom path)
   --write-baseline [path]  Write current findings to .berrycheck-baseline.json (or custom path)
+  --repro                  With roast: run live ephemeral fixture reproduction checks
   --agent <target>         With init: claude | cursor | codex | all
   --hooks                  With init: install git pre-commit hook
   --ci                     With init: generate SHA-pinned .github/workflows/berrycheck.yml
   --mcp                    With init: register berry-check MCP server (.mcp.json)
+  --checklist              With init: generate evidence-derived .berrycheck/dev-checklist.md
   --quiet                  Suppress output; rely on exit code
   --adapter <id>           Run only the named adapter (repeatable, e.g. --adapter npm-audit --adapter gitleaks)
   --category <name>        Run only the named category (repeatable, e.g. --category "Security & Secrets")
@@ -105,10 +111,12 @@ export function parseArgs(argv: string[]): CliOptions {
   let includeDev = false;
   let baselinePath: string | undefined;
   let writeBaselinePath: string | undefined;
+  let roastRepro = false;
   let initAgent: CliOptions['initAgent'];
   let initHooks = false;
   let initCi = false;
   let initMcp = false;
+  let initChecklist = false;
   const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
@@ -137,10 +145,12 @@ export function parseArgs(argv: string[]): CliOptions {
     includeDev,
     baselinePath,
     writeBaselinePath,
+    roastRepro,
     initAgent,
     initHooks,
     initCi,
     initMcp,
+    initChecklist,
     adapters,
     categories,
   });
@@ -164,6 +174,7 @@ export function parseArgs(argv: string[]): CliOptions {
     args[0] === 'rules' ||
     args[0] === 'adapters' ||
     args[0] === 'plan' ||
+    args[0] === 'roast' ||
     args[0] === 'mcp'
   ) {
     command = args[0];
@@ -176,9 +187,9 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     explainRuleId = args[idx];
     idx++;
-  } else if (command === 'plan') {
+  } else if (command === 'plan' || command === 'roast') {
     if (!args[idx] || args[idx].startsWith('-')) {
-      throw new Error('Missing <spec.md>. Usage: berry-check plan <spec.md> [targetDir]');
+      throw new Error(`Missing <spec.md>. Usage: berry-check ${command} <spec.md> [targetDir]`);
     }
     planSpecPath = args[idx];
     idx++;
@@ -282,12 +293,16 @@ export function parseArgs(argv: string[]): CliOptions {
         throw new Error(`Invalid --agent value "${val ?? ''}". Expected claude|cursor|codex|all.`);
       }
       initAgent = val as CliOptions['initAgent'];
+    } else if (arg === '--repro') {
+      roastRepro = true;
     } else if (arg === '--hooks') {
       initHooks = true;
     } else if (arg === '--ci') {
       initCi = true;
     } else if (arg === '--mcp') {
       initMcp = true;
+    } else if (arg === '--checklist') {
+      initChecklist = true;
     } else if (arg === '--fail-on') {
       const val = args[++idx];
       if (!val || !['critical', 'high', 'medium', 'low'].includes(val)) {
@@ -374,7 +389,7 @@ async function main(): Promise<void> {
             console.log(`${f.status}: ${f.path}`);
           }
         }
-      } else {
+      } else if (!options.initChecklist) {
         const res = initConfigFile(resolvedTarget);
         if (!options.quiet) {
           console.log(
@@ -382,6 +397,12 @@ async function main(): Promise<void> {
               ? `Created ${res.path}`
               : `Config already exists at ${res.path}`
           );
+        }
+      }
+      if (options.initChecklist) {
+        const chk = await generateEvidenceChecklist(resolvedTarget, { ossOnly: options.ossOnly });
+        if (!options.quiet) {
+          console.log(`${chk.status}: ${chk.path}`);
         }
       }
       process.exit(0);
@@ -402,6 +423,22 @@ async function main(): Promise<void> {
         );
       }
       process.exit(0);
+    }
+
+    if (options.command === 'roast') {
+      const report = await runRoastAudit(
+        resolvedTarget,
+        { specPath: options.planSpecPath },
+        { repro: options.roastRepro, ossOnly: options.ossOnly, version: BERRYCHECK_VERSION }
+      );
+      if (!options.quiet) {
+        console.log(
+          options.format === 'json' || options.format === 'agent'
+            ? JSON.stringify(report, null, 2)
+            : formatRoastReportPretty(report)
+        );
+      }
+      process.exit(report.exitCode);
     }
 
     if (options.command === 'doctor') {
