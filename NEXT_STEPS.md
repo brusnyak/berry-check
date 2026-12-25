@@ -15,8 +15,10 @@
   always-near-you NO-GO (14) with all 30 S108/S603/S607 findings medium.
 - [PENDING] ai-shipcheck request-path false positive (server.ts module-level
   mkdirSync reported in a handler) — carried over, needs call-path analysis.
+- [DONE] Ideal-state docs: VISION.md §8 sense-check/competitor protocol,
+  §9 A–Z language matrix, §10 reliability & release contract.
 - [PENDING] Gitleaks timeout on always-near-you; failed-adapter coverage in
-  unverifiedChecks. Ideal-state docs update (VISION.md/README) follows release.
+  unverifiedChecks; Node 20 actions deprecation (refresh pinned SHAs).
 
 ## [DONE] Phases 1–4 Reliability, Scale, Accuracy & Agent Workflow Upgrade
 

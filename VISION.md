@@ -160,3 +160,66 @@ End users run: npx @<org>/<tool> ...
 > Proposal: Add a small release-workflow job (using existing build artifacts, no `postinstall` script) that publishes `@<org>/<tool>-<os>-<arch>` packages via **npm Trusted Publishing (OIDC + `--provenance` Sigstore)** and references them from `@<org>/<tool>`'s `optionalDependencies` (the same pattern used by `esbuild`, `biome`, and `oxlint`).
 >
 > Happy to submit a draft PR mirroring your existing release matrix if maintainers are interested.
+
+---
+
+## 8. Sense-Check: Does This Project Make Sense to Begin With?
+
+BerryCheck gives an objective pre-build review, but it never fakes market proof. A sense-check separates what static evidence can settle from what only humans and real users can.
+
+| Question | Evidence required | BerryCheck (`roast` / `plan`) | Human-only |
+|---|---|---|---|
+| Is the problem sharp? | One-sentence problem + named buyer + non-goals in the spec | Flags vague/ambiguous claims, negation conflicts, truncated thresholds, orphan rules | Confirming the buyer actually has this pain |
+| Who else solves it? | ≥3 named alternatives **including status quo / do nothing**, the axis buyers pay on, dated sources | Checks a competitor diff is present and structured; refuses to invent competitors or demand | Verifying competitors are real, current, and honestly compared |
+| What would kill it? | One falsifiable kill metric with number + date (e.g. “no pilot user by \<date\>”) | Flags missing/unfalsifiable metrics in `roast` | Owning the decision when the metric triggers |
+| What is the cheapest proof? | Smallest live repro or one real user signal | `roast --repro` runs ephemeral positive/negative fixtures for supported surfaces | Customer interviews, landing-page/waitlist signal, willingness to pay |
+
+Rule: a passed sense-check means “well-formed and worth a cheap experiment”, never “proven demand”. Static analysis cannot prove someone will pay; one real repro or user signal outranks any score.
+
+Reproduce it:
+
+```bash
+npx berry-check plan <spec.md>
+npx berry-check roast <spec.md> --repro --oss-only
+```
+
+---
+
+## 9. Multi-Language Companion, A to Z: What Runs, What Is Honest
+
+One command (`npx berry-check .`) detects the stack and runs only analyzers that can actually assess that language. Anything not assessed says so in `unverifiedChecks` — it never prints a false `clean`.
+
+| Stack | Detected today | Runs natively / via adapters | Honest gap |
+|---|---|---|---|
+| JavaScript / TypeScript | Yes | `oxc-parser` AST (billing, AI/LLM, MCP, auth), `tsc`, `oxlint`, `biome`, lockfile/SCA | Custom business invariants beyond supported surfaces |
+| Python | Yes | `ruff` (Bandit `S` rules with tested severity mapping), Flask/FastAPI/Django taint pack, `pip-audit`, `pytest` opt-in | Billing/AI AST logic is JS-only → `unverified`, never `clean` |
+| Go | Yes | `govulncheck`, `gosec`, manifest/SCA | Security AST depth is thinner than JS/Python |
+| Rust | Yes | `cargo-audit`, `clippy` (opt-in exec) | Rust source rules are adapter-level, not bundled AST |
+| C / C++ | Yes (explicit) | `clang-tidy` / `cppcheck` when installed | Without them: `not assessed` + `unverified`; no bundled C parser by design |
+| Shell | Yes | `shellcheck` when installed | Skipped shellcheck on shell files always surfaces as unverified |
+| Containers / IaC | Yes | `trivy`, `hadolint`, `kubeconform`, Compose hygiene rules (`:latest`, healthcheck, wildcard binds) | Helm/Kustomize schema validation only if a real need appears |
+| AI / LLM & MCP apps (cross-cutting) | Yes | MCP boundary/tool-poisoning checks, AI cost/DoW loops, `ai-shipcheck`, opt-in `promptfoo`/`garak` | Runtime behaviour needs Stage 7 probes (not built yet) |
+
+Adding a language means: detection + a proven native tool or taint pack + a regression fixture proving it fires and stays quiet when clean + `unverified` behaviour when the tool is absent. No detection without evidence, no `clean` without an analyzer.
+
+---
+
+## 10. Reliability & Release Contract (Ideal-State Rules)
+
+These rules exist because each was learned from a real failure:
+
+1. **Zero false clean.** A category is `clean` only when a language-capable analyzer ran. Adapter failures, timeouts, and missing tools surface in `unverifiedChecks`; a failed adapter is never treated as a clean scan.
+2. **Severity mappings are tested behaviour.** E.g. Ruff `S108` (temp paths) and `S603`/`S607` (subprocess review) are medium warnings, `S105–S107` stay critical, `S602`/`S608` stay high — locked by a regression test at the adapter boundary, proven on real repos. Changing a mapping without a failing-then-passing test is not allowed.
+3. **Lockfile always in sync.** `package.json` and `package-lock.json` ship together (`npm install` before committing). CI uses `npm ci`; a dependency added with only `bun.lock` updated fails CI in seconds (the 0.2.3→0.3.0 lesson).
+4. **Deterministic tests.** Test files that share `dist/` or the adapter bin-cache run serially (`fileParallelism: false`); parallel flakes are bugs, not weather.
+5. **Release is tag-gated.** Pushing `main` runs CI only. Pushing a `v*` tag whose tests pass publishes to npm (`needs: test`). After publishing, verify `npm view berry-check version` — registry propagation can take a few minutes.
+6. **Evidence before claims.** “Done” requires quoted lint/test/build output plus a live scan on at least two real projects (e.g. this repo + `nina`, `nina-2.0-`, `always-near-you`). Local-only passes that CI never ran are labelled unverified.
+
+Reproduce the full loop anywhere:
+
+```bash
+npm ci && npm run lint && npm test && npm run build
+node dist/cli.js . --strict --oss-only --format sarif   # pre-ship gate
+node dist/cli.js <other-repo> --format json             # verify on a real second repo
+npm pack --dry-run                                      # verify shipped contents
+```
