@@ -1,5 +1,23 @@
 # berry-check — Next Steps
 
+## Release 0.3.0 (2026-12-25)
+
+- [DONE] CI root cause fixed: `oxc-parser` was added to package.json without
+  regenerating package-lock.json, so `npm ci` failed in ~2s (runs 51627380048,
+  51637133604) before lint/tests ever ran. Lockfile regenerated and committed.
+- [DONE] Ruff classification ported onto the new registry: S108/S603/S607 are
+  medium review warnings (were critical/high); S105–S107 stay critical,
+  S602/S608 stay high. Regression test in tests/adapters/auto-run.test.ts.
+- [DONE] Tests serialised (`fileParallelism: false`): parallel files raced on
+  shared dist/ and timed out. Full suite 127/127, lint and build clean locally.
+- [DONE] Live scans on 0.3.0 build: berry-check CONDITIONAL GO (0 blockers);
+  nina NO-GO (23 blockers, test-fixture secrets); nina-2.0- NO-GO (15);
+  always-near-you NO-GO (14) with all 30 S108/S603/S607 findings medium.
+- [PENDING] ai-shipcheck request-path false positive (server.ts module-level
+  mkdirSync reported in a handler) — carried over, needs call-path analysis.
+- [PENDING] Gitleaks timeout on always-near-you; failed-adapter coverage in
+  unverifiedChecks. Ideal-state docs update (VISION.md/README) follows release.
+
 ## [DONE] Phases 1–4 Reliability, Scale, Accuracy & Agent Workflow Upgrade
 
 ### Phase 1: Noise Reduction, License Compliance & Hygiene [DONE]

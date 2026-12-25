@@ -133,6 +133,36 @@ function makeConfig(overrides: Partial<BerryConfig> = {}): BerryConfig {
   };
 }
 
+describe('Ruff security classification', () => {
+  it('keeps review warnings without promoting them to secret or execution blockers', async () => {
+    mockLocalBins.add('ruff');
+    const codes = ['S108', 'S603', 'S607', 'S105', 'S106', 'S107', 'S602', 'S608'];
+    mockExecBinary.mockResolvedValueOnce({
+      stdout: JSON.stringify(codes.map((code, i) => ({
+        code, message: 'review', filename: '/tmp/test/app.py', location: { row: i + 1 },
+      }))),
+      stderr: '', exitCode: 1, timedOut: false, durationMs: 1,
+    });
+    try {
+      const adapter = ADAPTER_REGISTRY.find(a => a.id === 'ruff')!;
+      const result = await adapter.run(makeGraph({ languages: ['python'], targetFiles: ['app.py'] }), makeConfig(), makeOptions());
+      expect(result.findings.map(f => [f.ruleId, f.severity, f.findingClass])).toEqual([
+        ['ruff:S108', 'medium', 'python-s108'],
+        ['ruff:S603', 'medium', 'python-s603'],
+        ['ruff:S607', 'medium', 'python-s607'],
+        ['ruff:S105', 'critical', 'hardcoded-secret'],
+        ['ruff:S106', 'critical', 'hardcoded-secret'],
+        ['ruff:S107', 'critical', 'hardcoded-secret'],
+        ['ruff:S602', 'high', 'python-s602'],
+        ['ruff:S608', 'high', 'python-s608'],
+      ]);
+    } finally {
+      mockLocalBins.clear();
+      mockExecBinary.mockReset();
+    }
+  });
+});
+
 function statusFor(
   result: {
     statuses: Array<{

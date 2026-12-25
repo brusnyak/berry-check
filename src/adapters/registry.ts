@@ -83,10 +83,11 @@ export function standardizeCategory(raw: string, ruleId = ''): string {
 }
 
 function classifyRuffRule(code: string): { severity: Severity; findingClass: string; category: string } {
-  if (/^S(105|106|107|108)/.test(code)) {
+  if (/^S(105|106|107)$/.test(code)) {
     return { severity: 'critical', findingClass: 'hardcoded-secret', category: 'Security & Secrets' };
   }
-  if (/^S(602|603|604|605|607|608|301|307|506)/.test(code)) {
+  // S108, S603 and S607 flag patterns requiring review, not proven secrets or injection.
+  if (/^S(602|604|605|608|301|307|506)$/.test(code)) {
     return { severity: 'high', findingClass: `python-${code.toLowerCase()}`, category: 'Security & Secrets' };
   }
   if (/^S/.test(code)) {
