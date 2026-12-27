@@ -33,6 +33,7 @@ import {
 } from './index.ts';
 import { refreshPins } from './adapters/pin-refresh.ts';
 import { runProbe } from './probe.ts';
+import { generateFixPlan, formatFixPlanText } from './fixplan.ts';
 import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
 
 dotenv.config({ quiet: true });
@@ -64,6 +65,7 @@ Options:
   --no-allow-npx           Disable auto-run of missing adapters via fallback runners
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --checkly                With probe: push generated Checkly check config to Checkly (requires CHECKLY_API_KEY)
+  --fix-plan               Emit a remediation fix plan grouped by root cause with PR body template
   --opengrep-config <ref>  Explicit Opengrep ruleset path or registry pack
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -122,6 +124,7 @@ export function parseArgs(argv: string[]): CliOptions {
   let initChecklist = false;
   let probeUrl: string | undefined;
   let checkly = false;
+  let fixPlan = false;
   const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
@@ -158,6 +161,7 @@ export function parseArgs(argv: string[]): CliOptions {
     initChecklist,
     probeUrl,
     checkly,
+    fixPlan,
     adapters,
     categories,
   });
@@ -311,6 +315,8 @@ export function parseArgs(argv: string[]): CliOptions {
       roastRepro = true;
     } else if (arg === '--checkly') {
       checkly = true;
+    } else if (arg === '--fix-plan') {
+      fixPlan = true;
     } else if (arg === '--hooks') {
       initHooks = true;
     } else if (arg === '--ci') {
@@ -489,6 +495,12 @@ async function main(): Promise<void> {
         console.log(formatPrettyReport(report));
       }
     }
+
+    if (options.fixPlan && !options.quiet) {
+      const plan = generateFixPlan(report);
+      console.log(formatFixPlanText(plan));
+    }
+
     process.exit(report.exitCode);
   } catch (err) {
     console.error(`BerryCheck error: ${err instanceof Error ? err.message : String(err)}`);

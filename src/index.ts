@@ -70,6 +70,7 @@ export {
 export { handleMcpRequest, resolveSafeWorkspacePath, startMcpStdioServer } from './mcpServer.ts';
 export { initWorkflows, type AgentTarget, type WorkflowInitOptions, type WorkflowInitResult } from './workflowInit.ts';
 export { generateAuditPack, runAiReview, type AuditPack } from './auditPack.ts';
+export { generateFixPlan, type FixPlan, formatFixPlanText } from './fixplan.ts';
 
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {

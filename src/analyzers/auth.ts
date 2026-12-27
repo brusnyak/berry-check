@@ -99,7 +99,9 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
           });
         }
       }
-      continue;
+      // Fall through to fallback regex checks as well — AST catches function-call
+      // patterns (cors(), jwt.sign(..., "literal")) while fallback catches direct
+      // assignments (export const JWT_SECRET = "...", cors = { origin: '*', ... }).
     }
 
     // Fallback for Python / Go / unparsed files
@@ -144,6 +146,7 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
 
       if (
         /(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*\|\|\s*['"][^'"]{2,}['"]/i.test(l) ||
+        /(?:const|let|var|export)\s+(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*=\s*['"][^'"]{2,}['"]/i.test(l) ||
         /os\.getenv\(\s*['"](?:JWT_SECRET|SECRET_KEY|SESSION_SECRET)['"]\s*,\s*['"][^'"]{2,}['"]\s*\)/i.test(l) ||
         /jwt\.sign\s*\([^,]+,\s*['"][A-Za-z0-9_!@#$%^&*-]{4,}['"]/i.test(l)
       ) {

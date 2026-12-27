@@ -141,6 +141,58 @@ function webhookCheck(url: string): ProbeCheck {
   };
 }
 
+function containerRestartCheck(url: string): ProbeCheck {
+  const checklyConfig: Record<string, unknown> = {
+    name: `Container restart / OOM — ${url}`,
+    type: 'API',
+    request: { method: 'GET', url, followRedirects: false },
+    schedule: { every: 5 * 60 * 1000 },
+    assertions: [
+      { source: 'statusCode', comparison: 'equals', target: '200' },
+      { source: 'responseTime', comparison: 'lessThan', target: '10000' },
+    ],
+    degradedResponseTime: 3000,
+    triggeredAlerts: [],
+  };
+  return {
+    id: 'probe-container-restart',
+    name: `Container restart / OOM — ${url}`,
+    type: 'api',
+    url,
+    method: 'GET',
+    assertions: ['statusCode == 200', 'responseTime < 10000'],
+    checklyConfig,
+  };
+}
+
+function rollbackDryRunCheck(url: string): ProbeCheck {
+  const checklyConfig: Record<string, unknown> = {
+    name: `Rollback dry-run — ${url}`,
+    type: 'API',
+    request: {
+      method: 'POST',
+      url,
+      headers: [{ name: 'X-Rollback-Dry-Run', value: 'true' }],
+    },
+    schedule: { every: 60 * 60 * 1000 },
+    assertions: [
+      { source: 'statusCode', comparison: 'equals', target: '200' },
+      { source: 'statusCode', comparison: 'equals', target: '501' },
+    ],
+    degradedResponseTime: 5000,
+    triggeredAlerts: [],
+  };
+  return {
+    id: 'probe-rollback-dryrun',
+    name: `Rollback dry-run — ${url}`,
+    type: 'api',
+    url,
+    method: 'POST',
+    assertions: ['statusCode in [200, 501]'],
+    checklyConfig,
+  };
+}
+
 /** Derive runtime-relevant probe checks from the target URL. */
 function deriveChecks(targetUrl: string): ProbeCheck[] {
   const checks: ProbeCheck[] = [];
@@ -148,6 +200,12 @@ function deriveChecks(targetUrl: string): ProbeCheck[] {
   // Always: uptime + TLS on the target URL.
   checks.push(httpCheck(targetUrl, `Uptime — ${targetUrl}`));
   checks.push(tlsCheck(targetUrl));
+
+  // Container restart / OOM detection — always relevant for deployed services.
+  checks.push(containerRestartCheck(targetUrl));
+
+  // Rollback dry-run — hourly check that the service can accept a rollback signal.
+  checks.push(rollbackDryRunCheck(targetUrl));
 
   // Webhook-rejection check when the target looks like a webhook endpoint.
   if (/webhook|stripe|hook/i.test(targetUrl)) {

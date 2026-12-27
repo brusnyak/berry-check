@@ -182,6 +182,7 @@ export interface CliOptions {
   categories?: string[];
   probeUrl?: string;
   checkly?: boolean;
+  fixPlan?: boolean;
 }
 
 export type PlanSurface = SurfaceName | 'supplyChain' | 'egress' | 'iacContainer';

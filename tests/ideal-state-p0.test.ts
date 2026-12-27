@@ -8,6 +8,10 @@ import { buildCapabilityGraph } from '../src/context.ts';
 import { DEFAULT_CONFIG } from '../src/config.ts';
 import { evaluateGate } from '../src/gate.ts';
 import { analyzeAgentSecurity } from '../src/analyzers/agentSecurity.ts';
+import { analyzeBillingSurface } from '../src/analyzers/billing.ts';
+import { analyzeAiLlmSurface } from '../src/analyzers/aiLlm.ts';
+import { analyzeAuthSurface } from '../src/analyzers/auth.ts';
+import { analyzeMcpSurface } from '../src/analyzers/mcp.ts';
 import { TIER2_EXTRA_ADAPTERS } from '../src/adapters/tier2Extras.ts';
 import { runExternalAdapters } from '../src/adapters/registry.ts';
 import { formatAgentReport } from '../src/reporters.ts';
@@ -251,5 +255,91 @@ describe('P0 ideal-state regressions', () => {
     expect(parsed.nextCommands).toEqual(['brew install shellcheck']);
     expect(parsed.issues).toHaveLength(27);
     expect(parsed.omittedIssuesCount).toBe(5);
+  });
+
+  // --- Enterprise recall regression tests (gaps closed in Phase 1) ---
+
+  it('billing detects idempotency gap on generic webhook handler (no stripe-specific patterns)', async () => {
+    const dir = makeProject({
+      'src/webhooks.ts': [
+        'export async function handleWebhook(req: any) {',
+        '  const event = req.body;',
+        '  await stripe.charges.create({ amount: event.amount, currency: "usd" });',
+        '  return { status: "charged" };',
+        '}',
+      ].join('\n'),
+      'package.json': JSON.stringify({ dependencies: { stripe: '^14.0.0' } }),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    const res = analyzeBillingSurface(graph);
+    const idempotency = res.find((f) => f.ruleId === 'berry:billing-missing-idempotency');
+    expect(idempotency).toBeDefined();
+    expect(idempotency?.severity).toBe('high');
+  });
+
+  it('ai detects unbounded agent loop in LLM module without tool_call patterns', async () => {
+    const dir = makeProject({
+      'src/agent.ts': [
+        'import { genai } from "@google/genai";',
+        'export async function askAI(prompt: string) {',
+        '  return genai.generateContent({ prompt });',
+        '}',
+        'export async function agentLoop() {',
+        '  while (true) { await doWork(); }',
+        '}',
+      ].join('\n'),
+      'package.json': JSON.stringify({ dependencies: { '@google/genai': '^2.0.0' } }),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    const res = analyzeAiLlmSurface(graph);
+    const loop = res.find((f) => f.ruleId === 'berry:ai-unbounded-agent-loop');
+    expect(loop).toBeDefined();
+    expect(loop?.category).toBe('AI Cost & Agent Safety');
+  });
+
+  it('auth detects JWT secret direct assignment (export const JWT_SECRET = "...")', async () => {
+    const dir = makeProject({
+      'src/auth.ts': ['export const JWT_SECRET = "hardcoded-jwt-secret";'].join('\n'),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    const res = analyzeAuthSurface(graph);
+    const jwt = res.findings.find((f) => f.ruleId === 'berry:auth-weak-jwt-secret');
+    expect(jwt).toBeDefined();
+    expect(jwt?.severity).toBe('critical');
+  });
+
+  it('auth detects CORS wildcard origin + credentials on object assignment', async () => {
+    const dir = makeProject({
+      'src/auth.ts': ['export const cors = { origin: "*", credentials: true };'].join('\n'),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    const res = analyzeAuthSurface(graph);
+    const cors = res.findings.find((f) => f.ruleId === 'berry:auth-cors-wildcard-credentials');
+    expect(cors).toBeDefined();
+    expect(cors?.severity).toBe('high');
+  });
+
+  it('mcp detects stdio stdout pollution from console.log in StdioServerTransport', async () => {
+    const dir = makeProject({
+      'src/mcp.ts': [
+        'console.log("starting mcp server");',
+        'export const server = await StdioServerTransport();',
+      ].join('\n'),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    const res = analyzeMcpSurface(graph);
+    const pollution = res.find((f) => f.ruleId === 'berry:mcp-stdio-stdout-pollution');
+    expect(pollution).toBeDefined();
+    expect(pollution?.severity).toBe('high');
+  });
+
+  it('surfaces activate on code patterns without dependencies (MCP via StdioServerTransport, auth via JWT_SECRET)', async () => {
+    const dir = makeProject({
+      'src/mcp.ts': ['export const server = await StdioServerTransport();'].join('\n'),
+      'src/auth.ts': ['export const JWT_SECRET = "secret";'].join('\n'),
+    });
+    const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
+    expect(graph.surfaces.mcp.active).toBe(true);
+    expect(graph.surfaces.authDb.active).toBe(true);
   });
 });
