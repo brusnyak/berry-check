@@ -29,13 +29,14 @@ export const BERRYCHECK_VERSION = (() => {
       // continue
     }
   }
-  return '0.1.5';
+  return '0.0.0-dev';
 })();
 
 export * from './types.ts';
 export { ADAPTER_CATALOG, deriveLicenseCategory, formatAdapterCatalogPretty } from './adapters/catalog.ts';
 export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
 export { runDoctor, formatDoctorPretty } from './doctor.ts';
+export { runProbe, type ProbeReport, type ProbeCheck } from './probe.ts';
 export { initConfigFile, loadConfig } from './config.ts';
 export {
   deriveRootCauseKey,
@@ -102,11 +103,31 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       ? dedupedFindings.filter((f) => !disabledRules.has(f.ruleId))
       : dedupedFindings;
   const baselineSet = loadBaselineSet(rootDir, options.baselinePath);
-  const { active: findings, suppressedCount } = applySuppressions(
+  const { active: rawActiveFindings, suppressedCount } = applySuppressions(
     graph,
     ruleFilteredFindings,
     baselineSet
   );
+  // Lifecycle-stage awareness: downgrade non-production path blockers (tests, fixtures,
+  // benchmarks, examples, reference IaC) to medium review warnings so they stay visible
+  // without causing fake production NO-GO verdicts.
+  const NON_PROD_PATH_RE =
+    /(^|\/)(?:tests?|__tests__|fixtures?|examples?|bench|benchmarks|reference-[^/]+)\/|\.(?:test|spec)\.[a-z0-9]+$/i;
+  const STAGE_DOWNGRADE_RULE_RE = /^(?:ruff:S10[567]|ruff:S60[248]|gitleaks:|trivy:)/;
+  const findings = rawActiveFindings.map((f) => {
+    if (
+      (f.severity === 'critical' || f.severity === 'high') &&
+      STAGE_DOWNGRADE_RULE_RE.test(f.ruleId) &&
+      NON_PROD_PATH_RE.test(f.path.replace(/\\/g, '/'))
+    ) {
+      return {
+        ...f,
+        severity: 'medium' as const,
+        description: `${f.description} [non-prod path: downgraded from ${f.severity} to medium review warning]`,
+      };
+    }
+    return f;
+  });
   if (options.writeBaselinePath !== undefined) {
     writeBaselineFile(rootDir, ruleFilteredFindings, options.writeBaselinePath || undefined);
   }
@@ -139,7 +160,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     const adapterSet = new Set(options.adapters ?? []);
     const categorySet = new Set(options.categories ?? []);
 
-    filteredFindings = findings.filter((f) => {
+    filteredFindings = filteredFindings.filter((f) => {
       const byAdapter =
         adapterSet.size === 0 || f.detectedBy.some((d) => adapterSet.has(d));
       const byCat = categorySet.size === 0 || categorySet.has(f.category);

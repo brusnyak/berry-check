@@ -147,6 +147,7 @@ export interface CliOptions {
     | 'plan'
     | 'roast'
     | 'mcp'
+    | 'probe'
     | 'help'
     | 'version';
   targetDir: string;
@@ -179,6 +180,8 @@ export interface CliOptions {
   initChecklist?: boolean;
   adapters?: string[];
   categories?: string[];
+  probeUrl?: string;
+  checkly?: boolean;
 }
 
 export type PlanSurface = SurfaceName | 'supplyChain' | 'egress' | 'iacContainer';

@@ -407,7 +407,7 @@ function collectFromDir(
   const cargoLockText =
     (!relPrefix ? rootManifests?.cargoLock : undefined) ?? safeReadFile(path.join(dir, 'Cargo.lock'));
   if (cargoLockText) {
-    deps.push(...parseTomlPackageLock(cargoLockText, 'Cargo', prefixSource('Cargo.lock')));
+    deps.push(...parseTomlPackageLock(cargoLockText, 'crates.io', prefixSource('Cargo.lock')));
   }
 
   return deps;

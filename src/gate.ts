@@ -85,15 +85,31 @@ export function evaluateGate(
     if (selectedSet.size > 0 && !selectedSet.has(category)) continue;
 
     const catFindings = findings.filter((f) => f.category === category);
-    const applicable =
-      graph.surfaces.billing.active ||
-      graph.surfaces.aiLlm.active ||
-      graph.surfaces.mcp.active ||
-      graph.surfaces.authDb.active ||
-      graph.surfaces.publicWeb.active ||
-      graph.surfaces.cliPackage.active ||
-      graph.allFiles.length > 0 ||
-      catFindings.length > 0;
+    const hasDomainSurface = (() => {
+      switch (category) {
+        case 'Billing & Revenue Integrity':
+          return graph.surfaces.billing.active;
+        case 'AI Cost & Agent Safety':
+          return graph.surfaces.aiLlm.active;
+        case 'MCP & Tool Boundaries':
+          return graph.surfaces.mcp.active;
+        case 'Auth & Access Control':
+          return graph.surfaces.authDb.active || graph.surfaces.publicWeb.active;
+        case 'Database & Data Safety':
+          return graph.surfaces.authDb.active || graph.allFiles.some((f) => f.endsWith('.sql'));
+        default:
+          return (
+            graph.surfaces.billing.active ||
+            graph.surfaces.aiLlm.active ||
+            graph.surfaces.mcp.active ||
+            graph.surfaces.authDb.active ||
+            graph.surfaces.publicWeb.active ||
+            graph.surfaces.cliPackage.active ||
+            graph.allFiles.length > 0
+          );
+      }
+    })();
+    const applicable = hasDomainSurface || catFindings.length > 0;
 
     if (!applicable) {
       categories.push({

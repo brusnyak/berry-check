@@ -544,7 +544,30 @@ export function formatSarifReport(report: ScanReport): string {
 
 export function formatAgentReport(report: ScanReport): string {
   const failThreshold = SEVERITY_ORDER[report.failOn] ?? 4;
-  const rootCauseGroups = groupFindingsByRootCause(report.findings);
+  const rootCauseGroups = groupFindingsByRootCause(report.findings).sort((a, b) => {
+    const aBlock = (SEVERITY_ORDER[a.severity] ?? 0) >= failThreshold ? 1 : 0;
+    const bBlock = (SEVERITY_ORDER[b.severity] ?? 0) >= failThreshold ? 1 : 0;
+    if (bBlock !== aBlock) return bBlock - aBlock;
+    const sevDiff = (SEVERITY_ORDER[b.severity] ?? 0) - (SEVERITY_ORDER[a.severity] ?? 0);
+    if (sevDiff !== 0) return sevDiff;
+    return b.count - a.count;
+  });
+  const topActions = rootCauseGroups.slice(0, 3).map((g) => ({
+    ruleId: g.ruleId,
+    severity: g.severity,
+    blocking: (SEVERITY_ORDER[g.severity] ?? 0) >= failThreshold,
+    count: g.count,
+    title: g.title,
+    locations: g.locations.slice(0, 5),
+    exactFix: g.exactFix ?? g.remediation,
+    verifyCmd: `npx berry-check check-files ${g.locations[0]?.split(':')[0] ?? '.'} --format agent`,
+  }));
+  const blockingFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold);
+  const warningFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) < failThreshold);
+  const visibleIssues = [...blockingFindings, ...warningFindings.slice(0, 25)];
+  const omittedIssuesCount = Math.max(0, report.findings.length - visibleIssues.length);
+  const filesToTouch = Array.from(new Set(blockingFindings.map((f) => f.path))).sort().slice(0, 15);
+  const nextCommands = Array.from(new Set(report.unverifiedChecks.map((u) => u.howToVerify))).slice(0, 5);
   const toolsRan = report.adapters.filter((a) => a.ran).map((a) => a.id);
   const valueDigest = {
     toolsRan,
@@ -567,9 +590,12 @@ export function formatAgentReport(report: ScanReport): string {
     suppressedCount: report.summary.suppressedCount ?? 0,
     unverifiedCount: report.summary.unverifiedCount,
     valueDigest,
+    topActions,
+    filesToTouch,
+    nextCommands,
     ...(report.planContract ? { planContract: report.planContract } : {}),
     rootCauseGroups,
-    issues: report.findings.map((f) => ({
+    issues: visibleIssues.map((f) => ({
       ruleId: f.ruleId,
       severity: f.severity,
       blocking: (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold,
@@ -581,6 +607,7 @@ export function formatAgentReport(report: ScanReport): string {
       verifyCmd: `npx berry-check check-files ${f.path} --format agent`,
       rootCauseKey: deriveRootCauseKey(f),
     })),
+    ...(omittedIssuesCount > 0 ? { omittedIssuesCount } : {}),
     unverifiedChecks: report.unverifiedChecks.map((u) => ({
       id: u.id,
       check: u.check,

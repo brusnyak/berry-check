@@ -523,6 +523,8 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
       ],
       targetFiles: ['src/cli.ts', 'app.py', 'main.go', 'main.c'],
     });
+    fs.mkdirSync(path.join(tmpRepo, 'k8s'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'k8s', 'deploy.yaml'), 'apiVersion: apps/v1\nkind: Deployment\n', 'utf8');
 
     const result = await runExternalAdapters(
       graph,

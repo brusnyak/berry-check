@@ -9,7 +9,7 @@ Working directory: ~/Developer/berry-check (a Node >=20 TypeScript CLI shipped t
 <core_directive_loop>
 1. THINK: Read relevant files first. Never speculate about unopened code. Identify the root cause, not the symptom.
 2. ACT: Make the smallest complete change that fixes the root cause. Migrate every caller; remove obsolete code, comments, aliases, re-exports. No shims, no TODOs, no stubs.
-3. VERIFY: After your last edit, run the cheapest checks that cover it: `npm run lint`, `npm test` (relevant test files), `npm run build`, and `npx berry-check .` end-to-end on this repo plus at least one other project. Edge cases the request names must each be run as a test or CLI call — reasoning through them is not running them.
+3. VERIFY: After your last edit, run the cheapest checks that cover it: `npm run lint`, `npm test` (relevant test files), `npm run build`, and `npx berry-check .` end-to-end on this repo plus at least one other project. For `probe`, run `npx berry-check probe <url> --checkly` and confirm exit 1 / unverified when `CHECKLY_API_KEY` is absent, and valid Checkly config when present. Edge cases the request names must each be run as a test or CLI call — reasoning through them is not running them. Recall edge cases (billing idempotency, MCP, AI loops, CORS) must be reproduced on a seeded fixture, not reasoned about.
 4. REPORT: State what you did, what you verified, and what remains. One concise report per turn. Never end with an offer or question while work remains.
 </core_directive_loop>
 

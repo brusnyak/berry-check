@@ -24,10 +24,12 @@ function parseItems(md) {
   const lines = md.split('\n');
   let current = null;
   for (const line of lines) {
-    const m = line.match(/^###\s*(?:\[(DONE)\]\s*)?(.+)$/);
+    const m = line.match(/^###\s+(.+)$/);
     if (m) {
       if (current) items.push(current);
-      current = { done: !!m[1], title: m[2].trim(), body: '' };
+      const rawTitle = m[1].trim();
+      const done = /\[DONE\]/i.test(rawTitle);
+      current = { done, title: rawTitle.replace(/\s*\[DONE\]\s*/gi, ' ').trim(), body: '' };
     } else if (current && line.trim() && !line.startsWith('---') && !line.startsWith('#')) {
       current.body += line + '\n';
     }

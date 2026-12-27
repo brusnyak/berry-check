@@ -544,8 +544,8 @@ function analyzeCodeFlows(
       }
     }
 
-    // 4. SSRF & outbound egress controls (non-AST / Python / fallback)
-    if (!astSsrfLines.has(i + 1)) {
+    // 4. SSRF & outbound egress controls (non-AST / Python / fallback only; never shadow parsed JS/TS AST)
+    if (!mod && !astSsrfLines.has(i + 1)) {
       const httpMatch = raw.match(OUTBOUND_HTTP_RE);
       if (httpMatch && !fileHasSsrfGuard) {
         const arg = httpMatch[1].trim();

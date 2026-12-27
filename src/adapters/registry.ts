@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -612,7 +613,12 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         );
       }
 
-      const tmpReport = path.join(os.tmpdir(), `berrycheck-gitleaks-${Date.now()}.json`);
+      const runId = crypto.randomUUID();
+      const tmpReport = path.join(os.tmpdir(), `berrycheck-gitleaks-${runId}.json`);
+      // Gitleaks compiles [allowlist] paths as regex, so injecting custom regex
+      // patterns panics the scanner (see github.com/brusnyak/berry-check#2).
+      // Ignored paths are already filtered post-parse via isPathIgnored, so run
+      // gitleaks with its defaults instead of a fragile generated config.
       const args = [
         ...resolved.prefixArgs,
         'dir',
@@ -628,7 +634,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       ];
 
       const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
-      const findings: Finding[] = [];
+      const parsedFindings: Finding[] = [];
       const diffScoped = isDiffScoped(graph, options);
       let parsedOk = false;
 
@@ -653,7 +659,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                 if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
                 const line = item.StartLine ?? 1;
                 const ruleId = item.RuleID ?? 'secret-leak';
-                findings.push({
+                parsedFindings.push({
                   id: `GL-${ruleId}-${relPath}:${line}`,
                   ruleId: `gitleaks:${ruleId}`,
                   title: item.Description || `Hardcoded secret (${ruleId})`,
@@ -686,7 +692,12 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
+      // Never report partial results from a timed-out or failed gitleaks run:
+      // an incomplete scan cannot be trusted as complete, so dropping partial
+      // findings keeps blocking counts deterministic across runs. The gap is
+      // surfaced via UNV-GITLEAKS-TIMEOUT instead (never a false clean).
       const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      const findings = ranOk ? parsedFindings : [];
       return {
         adapterId: 'gitleaks',
         findings,
@@ -794,7 +805,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         '--output-format',
         'json',
         '--select',
-        'S,E,F,B,ASYNC',
+        'S,B,ASYNC',
         ...pyFiles.slice(0, 300),
       ];
       const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
@@ -1034,7 +1045,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         graph.rootDir,
         getTimeout(adapter, config)
       );
-      const findings: Finding[] = [];
+      const rawFindings: Finding[] = [];
+      const byCveMod = new Map<string, { finding: Finding; count: number }>();
       const osvMeta = new Map<string, { summary?: string; aliases?: string[] }>();
       let parsedOk = false;
 
@@ -1069,26 +1081,42 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               : 'go.mod';
             const line = traceFrame?.position?.line ?? 1;
             const mod = traceFrame?.module ?? 'go-module';
-            findings.push({
-              id: `GOVULN-${cve}-${relPath}:${line}`,
-              ruleId: `govulncheck:${cve}`,
-              title: `${cve}: reachable Go vulnerability in ${mod}`,
-              description: meta?.summary || `govulncheck found reachable call path to ${cve}.`,
-              category: 'Security & Secrets',
-              severity: 'high',
-              confidence: 0.96,
-              path: relPath,
-              line,
-              findingClass: `cve:${cve}`,
-              dedupKey: '',
-              detectedBy: ['govulncheck'],
-              remediation: `Upgrade ${mod} in go.mod to a patched version addressing ${cve}.`,
-            });
+            const groupKey = `${cve}|${mod}`;
+            const existing = byCveMod.get(groupKey);
+            if (existing) {
+              existing.count++;
+            } else {
+              byCveMod.set(groupKey, {
+                count: 1,
+                finding: {
+                  id: `GOVULN-${cve}-${mod}`,
+                  ruleId: `govulncheck:${cve}`,
+                  title: `${cve}: reachable Go vulnerability in ${mod}`,
+                  description: meta?.summary || `govulncheck found reachable call path to ${cve}.`,
+                  category: 'Security & Secrets',
+                  severity: 'high',
+                  confidence: 0.96,
+                  path: relPath,
+                  line,
+                  findingClass: `cve:${cve}`,
+                  dedupKey: '',
+                  detectedBy: ['govulncheck'],
+                  remediation: `Upgrade ${mod} in go.mod to a patched version addressing ${cve}.`,
+                },
+              });
+            }
           }
         } catch {
           // ignore non-JSON lines
         }
       }
+      for (const { finding, count } of byCveMod.values()) {
+        if (count > 1) {
+          finding.description = `${finding.description} (${count} reachable call sites grouped into one advisory.)`;
+        }
+        rawFindings.push(finding);
+      }
+      const findings = rawFindings;
 
       const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
@@ -2109,6 +2137,49 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
             'tsc binary not found in node_modules/.bin or PATH; typechecking skipped.'
           )
         );
+      }
+
+      const hasDepsInstalled = (() => {
+        if (!graph.manifests.packageJson) return true;
+        const p = graph.manifests.packageJson as Record<string, unknown>;
+        const depCount =
+          Object.keys((p.dependencies as Record<string, unknown> | undefined) ?? {}).length +
+          Object.keys((p.devDependencies as Record<string, unknown> | undefined) ?? {}).length;
+        if (depCount === 0) return true;
+        return fs.existsSync(path.join(graph.rootDir, 'node_modules'));
+      })();
+      if (!hasDepsInstalled) {
+        return {
+          adapterId: 'tsc',
+          findings: [],
+          unverifiedChecks: [
+            {
+              id: 'UNV-TSC-NO-NODE-MODULES',
+              check: 'TypeScript Compiler (node_modules missing)',
+              category: 'Reliability & Tests',
+              reason: 'package.json declares dependencies, but node_modules/ is not installed; skipping tsc to avoid fake TS2307 blockers.',
+              howToVerify: 'Run `npm ci` (or `pnpm install`), then re-run `npx berry-check .`.',
+              source: 'adapter:tsc',
+            },
+          ],
+          status: {
+            id: 'tsc',
+            name: 'TypeScript Compiler',
+            binary: 'tsc',
+            license: adapter.license,
+            licenseTier: adapter.licenseTier,
+            category: adapter.category,
+            emitsCategories: adapter.emitsCategories,
+            assessedCategories: [],
+            available: true,
+            resolvedPath: resolved.command,
+            executionClass: 'static-read',
+            importance: 'recommended',
+            applicable: true,
+            ran: false,
+            skippedReason: 'node_modules/ not installed (run npm ci before typechecking)',
+          },
+        };
       }
 
       const res = await execBinary(
@@ -3269,7 +3340,18 @@ export async function runExternalAdapters(
         !res.status.ran &&
         shouldSuppressMissingUnverified(adapter, graph, ranIds, selectedAdapters);
       if (!suppressMissing) {
-        unverifiedChecks.push(...res.unverifiedChecks);
+        if (res.unverifiedChecks.length > 0) {
+          unverifiedChecks.push(...res.unverifiedChecks);
+        } else if (res.status.applicable && !res.status.ran && res.status.available) {
+          unverifiedChecks.push({
+            id: `UNV-ADAPTER-FAILED-${adapter.id.toUpperCase()}`,
+            check: `${adapter.name} (${standardizeCategory(adapter.category)})`,
+            category: standardizeCategory(adapter.category),
+            reason: res.status.skippedReason ?? `${adapter.name} did not complete successfully.`,
+            howToVerify: adapter.installHint,
+            source: `adapter:${adapter.id}`,
+          });
+        }
       }
       statuses.push(res.status);
     } else {

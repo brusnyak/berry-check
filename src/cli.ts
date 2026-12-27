@@ -32,6 +32,7 @@ import {
   startMcpStdioServer,
 } from './index.ts';
 import { refreshPins } from './adapters/pin-refresh.ts';
+import { runProbe } from './probe.ts';
 import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
 
 dotenv.config({ quiet: true });
@@ -46,6 +47,7 @@ Usage:
   npx berry-check plan <spec.md> [path] [--format json|pretty]
   npx berry-check roast <spec.md> [path] [--repro] [--oss-only] [--format json|pretty|agent]
   npx berry-check mcp [path]
+  npx berry-check probe <url> [--checkly] [--format json|pretty]
   npx berry-check explain <rule-id>
   npx berry-check rules [--format json|pretty]
   npx berry-check adapters [--oss-only] [--format json|pretty]
@@ -61,6 +63,7 @@ Options:
   --allow-npx              Auto-run missing adapters via npx / uvx / pipx / go run (default: on)
   --no-allow-npx           Disable auto-run of missing adapters via fallback runners
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
+  --checkly                With probe: push generated Checkly check config to Checkly (requires CHECKLY_API_KEY)
   --opengrep-config <ref>  Explicit Opengrep ruleset path or registry pack
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -117,6 +120,8 @@ export function parseArgs(argv: string[]): CliOptions {
   let initCi = false;
   let initMcp = false;
   let initChecklist = false;
+  let probeUrl: string | undefined;
+  let checkly = false;
   const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
@@ -151,6 +156,8 @@ export function parseArgs(argv: string[]): CliOptions {
     initCi,
     initMcp,
     initChecklist,
+    probeUrl,
+    checkly,
     adapters,
     categories,
   });
@@ -175,7 +182,8 @@ export function parseArgs(argv: string[]): CliOptions {
     args[0] === 'adapters' ||
     args[0] === 'plan' ||
     args[0] === 'roast' ||
-    args[0] === 'mcp'
+    args[0] === 'mcp' ||
+    args[0] === 'probe'
   ) {
     command = args[0];
     idx = 1;
@@ -197,6 +205,12 @@ export function parseArgs(argv: string[]): CliOptions {
       targetDir = args[idx];
       idx++;
     }
+  } else if (command === 'probe') {
+    if (!args[idx] || args[idx].startsWith('-')) {
+      throw new Error('Missing <url>. Usage: berry-check probe <url> [--checkly]');
+    }
+    probeUrl = args[idx];
+    idx++;
   } else if (command === 'check-files') {
     while (args[idx] && !args[idx].startsWith('-')) {
       checkFiles.push(args[idx]);
@@ -295,6 +309,8 @@ export function parseArgs(argv: string[]): CliOptions {
       initAgent = val as CliOptions['initAgent'];
     } else if (arg === '--repro') {
       roastRepro = true;
+    } else if (arg === '--checkly') {
+      checkly = true;
     } else if (arg === '--hooks') {
       initHooks = true;
     } else if (arg === '--ci') {
@@ -449,6 +465,11 @@ async function main(): Promise<void> {
         );
       }
       process.exit(doc.exitCode);
+    }
+
+    if (options.command === 'probe') {
+      const report = runProbe(options);
+      process.exit(report.exitCode);
     }
 
     const report =

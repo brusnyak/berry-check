@@ -65,7 +65,7 @@ It is intentionally **not** a bloated all-in-one compiler, custom C parser, or A
 | **4. Inner Dev Loop** | **Live** (`check-files --format agent`, `oxlint`, `biome`, `tsc`, `ruff`, `clippy`, `clang-tidy`/`cppcheck`) | Optional faster targeted single-file routing for Python/C/Go inside `check-files` |
 | **5. Pre-Ship Gate & CI/CD** | **Live** (honest `not assessed`/`unverified` gating, `valueDigest`, SARIF, 31 adapters) | Expand non-JS billing/AI checks only via reliable language-native tools or Opengrep packs; keep `unverified` whenever absent |
 | **6. Artifact & Deploy Hygiene** | **Live** (`trivy`, `kubeconform`, `hadolint`, `shellcheck`, Compose `:latest`/`healthcheck`/`0.0.0.0`, CI SHA pins) | Extend automated upstream pin refresh to `osv-scanner`, `kubeconform`, `hadolint`, and `shellcheck`; add Helm/Kustomize schema validation only if needed |
-| **7. Post-Deploy Verification** | **Not built yet** (deferred out of static core) | Separate explicit opt-in `probe` command (`/healthz`/`/readyz`, TLS validity, unsigned webhook rejection test, container restart/OOM check, rollback dry-run) |
+| **7. Post-Deploy Verification** | **Built** (`probe` command extending Checkly) | `npx berry-check probe <url> [--checkly]` generates Checkly check config (uptime, TLS expiry, unsigned webhook rejection), validates schema, writes `.berrycheck/checks.json`. `--checkly` pushes to Checkly only when `CHECKLY_API_KEY` is set; no key → `unverifiedChecks`, never a silent skip. Opt-in only, never implicit in static `scan`. Remaining: container restart/OOM check, rollback dry-run, browser checks. |
 | **Official `npx` Distribution** | **Partial** (8 official npm tools on `npx`, 4 SHA-pinned binaries + weekly `.github/workflows/refresh-pins.yml`) | Open upstream `optionalDependencies` + OIDC `--provenance` RFC/PRs starting with `opengrep`, `gitleaks`, and `osv-scanner` |
 
 ---
@@ -198,7 +198,7 @@ One command (`npx berry-check .`) detects the stack and runs only analyzers that
 | C / C++ | Yes (explicit) | `clang-tidy` / `cppcheck` when installed | Without them: `not assessed` + `unverified`; no bundled C parser by design |
 | Shell | Yes | `shellcheck` when installed | Skipped shellcheck on shell files always surfaces as unverified |
 | Containers / IaC | Yes | `trivy`, `hadolint`, `kubeconform`, Compose hygiene rules (`:latest`, healthcheck, wildcard binds) | Helm/Kustomize schema validation only if a real need appears |
-| AI / LLM & MCP apps (cross-cutting) | Yes | MCP boundary/tool-poisoning checks, AI cost/DoW loops, `ai-shipcheck`, opt-in `promptfoo`/`garak` | Runtime behaviour needs Stage 7 probes (not built yet) |
+| AI / LLM & MCP apps (cross-cutting) | Yes | MCP boundary/tool-poisoning checks, AI cost/DoW loops, `ai-shipcheck`, opt-in `promptfoo`/`garak`, Stage 7 `probe` (uptime/TLS/webhook checks extending Checkly) | Native analyzer recall is regex-limited (webhook idempotency, agent loops, MCP stdio pollution, CORS+credentials not yet caught); runtime behaviour needs Stage 7 probes. |
 
 Adding a language means: detection + a proven native tool or taint pack + a regression fixture proving it fires and stays quiet when clean + `unverified` behaviour when the tool is absent. No detection without evidence, no `clean` without an analyzer.
 
@@ -214,6 +214,7 @@ These rules exist because each was learned from a real failure:
 4. **Deterministic tests.** Test files that share `dist/` or the adapter bin-cache run serially (`fileParallelism: false`); parallel flakes are bugs, not weather.
 5. **Release is tag-gated.** Pushing `main` runs CI only. Pushing a `v*` tag whose tests pass publishes to npm (`needs: test`). After publishing, verify `npm view berry-check version` — registry propagation can take a few minutes.
 6. **Evidence before claims.** “Done” requires quoted lint/test/build output plus a live scan on at least two real projects (e.g. this repo + `nina`, `nina-2.0-`, `always-near-you`). Local-only passes that CI never ran are labelled unverified.
+7. **Recall limits are documented, not hidden.** Native billing/AI/MCP/auth analyzers are regex-based and miss business-logic issues (webhook `event.id` idempotency, unbounded agent loops, MCP stdio pollution, CORS+credentials, generic secrets). External adapters (gitleaks, trivy, ai-shipcheck) carry the heavy recall load. See `docs/ENTERPRISE-ASSESSMENT.md` for the seeded-fixture recall measurement and the changes required before berry-check is suitable as a sole enterprise ship-gate.
 
 Reproduce the full loop anywhere:
 
