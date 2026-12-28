@@ -49,6 +49,7 @@ never rm -r, report removed/remains, ticket-log at close-out.
 - Task P6: complete (commits 6fcc463..848865b via cherry-pick bb76a47; verifier Spec PASS + Quality PASS; parked Minor: --offline not fully fail-closed — Tier-3 fallback ignores offline without --no-allow-npx, pre-existing). Cleanup: pkt6/pkt6v removed, NIM_7+NIM_1 released.
 - Lead dist rebuild: 607052a (npm run build; probes: bare overview exit0, --strict NO-GO exit1, agent schema JSON, sarif exit1).
 - Final whole-branch review dispatched: task_28248375f348 ctx_441784db7d97 (pktF, NIM_2 lock) at 607052a.
+- Final review verdict: Spec PASS + Quality PASS (all AUDIT-REPRO rows fixed; own probes incl foreign-cwd version 0.3.0). One Important: --offline not fail-closed (registry allowFallback ignores offline; Tier-3 downloads still run). Fix wave (lead): fallbackAllowed() helper in runner.ts used at all 6 sites — commit 3668c16 (+dist), lead gate 6 files/57 passed, lint clean. Scoped re-review follow-up ctx_a84ee515f785 dispatched to same verifier.
 - Task P6: implemented (commit bb76a47 on brusnyak/pkt6; lead spot-check claims vs hasGateFlags/forceScan + diff --check clean) — blackbox verification pkt6v ctx_b858a10a0e75 (NIM_1 lock) dispatched; landing blocked on verdict. NIM_7 released (settled terminal closed after no-follow-up check).
 
 - P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verify pkt5v ctx_e520a943ba3a (NIM_6)
