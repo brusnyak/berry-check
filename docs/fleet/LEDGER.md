@@ -34,6 +34,7 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Task P1: implemented (commit 9615943 on brusnyak/pkt1, base e06c6e4; lead gate re-run cli-routing 33 passed, lint clean; dist not rebuilt by worker) — blackbox verification pkt1v ctx_f794db3875d6 (NIM_3 lock) dispatched; landing blocked on verdict. NIM_1 released (settled terminal closed first).
 
-## In flight
+- Ruling (terminal close): after worker_done, check worker-read for follow-up activity BEFORE closing the terminal — a queued coordinator send arrives as a follow-up task on the settled worker; closing killed P1's follow-up audit (escalation ctx_0ca4b37ac710, superseded by pkt1v verifier, no work lost: 9615943 intact).
+
 - P3-verify pkt3v ctx_19e96961b363 (NIM_6) · P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verifier relaunches when slot frees
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
