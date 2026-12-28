@@ -1,7 +1,7 @@
 // src/index.ts
 import fs18 from "node:fs";
 import path22 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/adapters/registry.ts
 import crypto from "node:crypto";
@@ -25,7 +25,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes ai-shipcheck",
+    npxCommand: "npx --yes ai-shipcheck@1.0.1",
     installCommand: "npm i -g ai-shipcheck",
     notes: "Bundled as optionalDependency (Node >= 22) or via --allow-npx; fully permissive MIT."
   },
@@ -42,8 +42,8 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: true,
     implemented: true,
-    npxCommand: "uvx ruff",
-    fallbackCommands: ["pipx run ruff"],
+    npxCommand: "uvx ruff@0.17.7",
+    fallbackCommands: ["pipx run ruff@0.17.7"],
     installCommand: "uv tool install ruff || pip install ruff",
     notes: "Rust-speed Python AST & security scanner (local binary, uvx, or pipx via --allow-npx)."
   },
@@ -60,8 +60,8 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "uvx pip-audit",
-    fallbackCommands: ["pipx run pip-audit"],
+    npxCommand: "uvx pip-audit@2.10.1",
+    fallbackCommands: ["pipx run pip-audit@2.10.1"],
     installCommand: "uv tool install pip-audit || pip install pip-audit",
     notes: "Official PyPA Python dependency vulnerability scanner (local binary, uvx, or pipx)."
   },
@@ -78,7 +78,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run golang.org/x/vuln/cmd/govulncheck@latest",
+    npxCommand: "go run golang.org/x/vuln/cmd/govulncheck@v1.11.0",
     installCommand: "go install golang.org/x/vuln/cmd/govulncheck@latest",
     notes: "Official Go team vulnerability scanner with reachability analysis."
   },
@@ -95,7 +95,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run github.com/securego/gosec/v2/cmd/gosec@latest",
+    npxCommand: "go run github.com/securego/gosec/v2/cmd/gosec@v2.31.0",
     installCommand: "brew install gosec || go install github.com/securego/gosec/v2/cmd/gosec@latest",
     notes: "Detects SQLi, hardcoded credentials, unsafe exec, and crypto issues in Go."
   },
@@ -112,7 +112,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: true,
     implemented: true,
-    npxCommand: "go run github.com/gitleaks/gitleaks/v8@latest",
+    npxCommand: "go run github.com/gitleaks/gitleaks/v8@v8.30.1",
     installCommand: "brew install gitleaks || go install github.com/gitleaks/gitleaks/v8@latest",
     notes: "Standalone core CLI is MIT; gitleaks-action has separate org terms."
   },
@@ -129,7 +129,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run github.com/aquasecurity/trivy/cmd/trivy@latest",
+    npxCommand: "go run github.com/aquasecurity/trivy/cmd/trivy@v0.77.0",
     installCommand: "brew install trivy",
     notes: "Permissive Apache-2.0 scanner; prioritized for containers, IaC, and multi-ecosystem CVEs."
   },
@@ -146,7 +146,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run github.com/google/osv-scanner/v2/cmd/osv-scanner@latest",
+    npxCommand: "go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1",
     installCommand: "brew install osv-scanner || go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest",
     notes: "Fast Google OSV v2 vulnerability matcher across lockfiles."
   },
@@ -179,8 +179,8 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: true,
     implemented: true,
-    npxCommand: "uvx semgrep",
-    fallbackCommands: ["pipx run semgrep"],
+    npxCommand: "uvx semgrep@1.190.0",
+    fallbackCommands: ["pipx run semgrep@1.190.0"],
     installCommand: "uv tool install semgrep || pip install semgrep",
     notes: "Official semgrep-rules (--config auto) restricts commercial SaaS/bundling; local/CI BYO fallback."
   },
@@ -197,7 +197,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run github.com/Bearer/bearer@latest",
+    npxCommand: "go run github.com/Bearer/bearer@v1.53.0",
     installCommand: "brew install bearer/tap/bearer || go install github.com/Bearer/bearer@latest",
     notes: "Legacy opt-in local-BYO enhancer (acquired by Cycode; ELv2). Native PII/egress + Opengrep cover baseline."
   },
@@ -214,7 +214,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes -p typescript tsc",
+    npxCommand: "npx --yes -p typescript@7.1.2 tsc",
     installCommand: "npm i -D typescript",
     notes: "Standard TypeScript compiler check."
   },
@@ -247,7 +247,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes pnpm",
+    npxCommand: "npx --yes pnpm@12.31.0",
     installCommand: "corepack enable pnpm || npm i -g pnpm",
     notes: "Built into pnpm CLI or auto-fetched via npx pnpm."
   },
@@ -264,8 +264,8 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "uvx snyk-agent-scan",
-    fallbackCommands: ["uvx mcp-scan", "pipx run mcp-scan"],
+    npxCommand: "uvx snyk-agent-scan@0.7.5",
+    fallbackCommands: ["uvx mcp-scan@0.4.3", "pipx run mcp-scan@0.4.3"],
     installCommand: "uv tool install snyk-agent-scan || pip install mcp-scan",
     notes: "Supports Snyk agent-scan (renamed from invariantlabs-ai/mcp-scan) with legacy mcp-scan fallback."
   },
@@ -282,8 +282,8 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "uvx agents-shipgate",
-    fallbackCommands: ["pipx run agents-shipgate"],
+    npxCommand: "uvx agents-shipgate@1.3.0",
+    fallbackCommands: ["pipx run agents-shipgate@1.3.0"],
     installCommand: "uv tool install agents-shipgate || pip install agents-shipgate",
     notes: "Offline-first Apache-2.0 agent/MCP & OpenAPI tool-surface gate."
   },
@@ -316,8 +316,8 @@ var ADAPTER_CATALOG = [
     executionClass: "code-exec",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "uvx pytest",
-    fallbackCommands: ["pipx run pytest"],
+    npxCommand: "uvx pytest@9.2.0",
+    fallbackCommands: ["pipx run pytest@9.2.0"],
     installCommand: "uv tool install pytest || pip install pytest",
     notes: "Requires --exec because running tests executes repository code."
   },
@@ -334,7 +334,7 @@ var ADAPTER_CATALOG = [
     executionClass: "network-probe",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes promptfoo",
+    npxCommand: "npx --yes promptfoo@0.128.0",
     installCommand: "npm i -g promptfoo",
     notes: "Requires --exec to prevent unexpected LLM API spend."
   },
@@ -351,8 +351,8 @@ var ADAPTER_CATALOG = [
     executionClass: "network-probe",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "uvx garak",
-    fallbackCommands: ["pipx run garak"],
+    npxCommand: "uvx garak@0.18.0",
+    fallbackCommands: ["pipx run garak@0.18.0"],
     installCommand: "uv tool install garak || pip install garak",
     notes: "Parses existing Garak .hitlog.jsonl artifacts; does not launch unconfigured live probes."
   },
@@ -370,7 +370,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes @biomejs/biome",
+    npxCommand: "npx --yes @biomejs/biome@2.6.12",
     installCommand: "npm i -D @biomejs/biome",
     notes: "Dual MIT/Apache-2.0 single-binary JS/TS linter; activated when biome.json(c) exists."
   },
@@ -405,7 +405,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "go run github.com/yannh/kubeconform/cmd/kubeconform@latest",
+    npxCommand: "go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0",
     installCommand: "brew install kubeconform || go install github.com/yannh/kubeconform/cmd/kubeconform@latest",
     notes: "Apache-2.0 Kubernetes schema validator; complements Trivy KSV-* security checks."
   },
@@ -457,7 +457,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: true,
     implemented: true,
-    npxCommand: "npx --yes oxlint",
+    npxCommand: "npx --yes oxlint@1.100.0",
     installCommand: "npm i -D oxlint",
     notes: "Official first-party MIT npm package; fast zero-config npx linter for JS/TS."
   },
@@ -475,7 +475,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes lockfile-lint",
+    npxCommand: "npx --yes lockfile-lint@5.1.2",
     installCommand: "npm i -D lockfile-lint",
     notes: "Official first-party Apache-2.0 npm package guarding against tampered lockfile registries."
   },
@@ -493,7 +493,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes secretlint",
+    npxCommand: "npx --yes secretlint@15.4.0",
     installCommand: "npm i -D secretlint @secretlint/secretlint-rule-preset-recommend",
     notes: "Official first-party MIT npm package; activates when .secretlintrc* or secretlint dep is present."
   },
@@ -3104,6 +3104,7 @@ var GITLEAKS = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1";
 var RUFF = "https://github.com/astral-sh/ruff/releases/download/0.17.7";
 var TRIVY = "https://github.com/aquasecurity/trivy/releases/download/v0.77.0";
 var OPENGREP = "https://github.com/opengrep/opengrep/releases/download/v2.2.0";
+var OSV = "https://github.com/google/osv-scanner/releases/download/v2.8.1";
 var BINARY_PINS = {
   gitleaks: {
     id: "gitleaks",
@@ -3158,6 +3159,21 @@ var BINARY_PINS = {
       { os: "linux", arch: "arm64", url: `${OPENGREP}/opengrep_linux_aarch64`, sha256: "135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca" },
       { os: "linux", arch: "x64", url: `${OPENGREP}/opengrep_linux_x86`, sha256: "c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74" },
       { os: "win32", arch: "x64", url: `${OPENGREP}/opengrep_windows_x86.zip`, sha256: "2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c" }
+    ]
+  },
+  osv: {
+    id: "osv-scanner",
+    name: "OSV-Scanner",
+    version: "2.8.1",
+    // Raw executables (no archive) on macOS/Linux; .exe on Windows.
+    binaryName: "osv-scanner",
+    platforms: [
+      { os: "darwin", arch: "arm64", url: `${OSV}/osv-scanner_darwin_arm64`, sha256: "93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5" },
+      { os: "darwin", arch: "x64", url: `${OSV}/osv-scanner_darwin_amd64`, sha256: "a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45" },
+      { os: "linux", arch: "arm64", url: `${OSV}/osv-scanner_linux_arm64`, sha256: "883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc" },
+      { os: "linux", arch: "x64", url: `${OSV}/osv-scanner_linux_amd64`, sha256: "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f" },
+      { os: "win32", arch: "arm64", url: `${OSV}/osv-scanner_windows_arm64.exe`, sha256: "b69ad6146847a06e01047dd1f67512745fd725289b67394235608943f6a087d9" },
+      { os: "win32", arch: "x64", url: `${OSV}/osv-scanner_windows_amd64.exe`, sha256: "aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af" }
     ]
   }
 };
@@ -12899,6 +12915,7 @@ function formatFixPlanText(plan) {
 // src/overview/generator.ts
 import fs17 from "node:fs";
 import path21 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/overview/helpers.ts
 import fs16 from "node:fs";
@@ -12999,10 +13016,15 @@ function surfaceRiskLevel(name, active, findings) {
 }
 
 // src/overview/generator.ts
+var MODULE_DIR = path21.dirname(fileURLToPath3(import.meta.url));
 var BERRYCHECK_VERSION2 = (() => {
-  for (const rel of ["../package.json", "./package.json"]) {
+  const candidates = [
+    path21.join(MODULE_DIR, "package.json"),
+    path21.join(MODULE_DIR, "..", "package.json"),
+    path21.join(MODULE_DIR, "..", "..", "package.json")
+  ];
+  for (const pkgPath of candidates) {
     try {
-      const pkgPath = path21.join(process.cwd(), rel);
       if (fs17.existsSync(pkgPath)) {
         const parsed = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
         if (parsed.version) return parsed.version;
@@ -13016,7 +13038,8 @@ async function generateOverview(options) {
   const targetDir = path21.resolve(options.targetDir ?? process.cwd());
   const version = BERRYCHECK_VERSION2;
   const timestamp = (/* @__PURE__ */ new Date()).toISOString();
-  const config = DEFAULT_CONFIG;
+  const config = loadConfig(targetDir).config;
+  const ignorePatterns = config.ignore ?? [];
   const graph = await buildCapabilityGraph(targetDir, "full", config);
   const nativeFindings = [];
   try {
@@ -13036,6 +13059,9 @@ async function generateOverview(options) {
     nativeFindings.push(...authRes.findings);
   } catch {
   }
+  const findings = nativeFindings.filter(
+    (f) => !isPathIgnored(f.path, ignorePatterns)
+  );
   const surfaceDefs = [
     {
       name: "Billing & Revenue Integrity",
@@ -13069,7 +13095,7 @@ async function generateOverview(options) {
     }
   ];
   const surfaces = surfaceDefs.map((s) => {
-    const risk = surfaceRiskLevel(s.name, s.active, nativeFindings);
+    const risk = surfaceRiskLevel(s.name, s.active, findings);
     return {
       name: s.label,
       active: s.active,
@@ -13082,7 +13108,7 @@ async function generateOverview(options) {
   if (graph.surfaces.billing.active) monetization.push("Payments / billing detected (Stripe or similar)");
   if (graph.surfaces.aiLlm.active) monetization.push("AI / LLM usage detected (potential API-cost exposure)");
   if (graph.surfaces.cliPackage.active) monetization.push("CLI package (distributable tool)");
-  const businessRisks = nativeFindings.filter((f) => f.severity === "critical" || f.severity === "high").slice(0, 10).map((f) => ({
+  const businessRisks = findings.filter((f) => f.severity === "critical" || f.severity === "high").slice(0, 10).map((f) => ({
     ruleId: f.ruleId,
     title: f.title,
     severity: f.severity,
@@ -13107,7 +13133,13 @@ async function generateOverview(options) {
   const ciSteps = [];
   if (graph.ci?.workflowFiles?.length) {
     for (const wf of graph.ci.workflowFiles) {
-      readJsonFile(path21.join(targetDir, wf));
+      const raw = fs17.readFileSync(path21.join(targetDir, wf), "utf8");
+      for (const line of raw.split(/\r?\n/)) {
+        const m = line.match(/^\s*-\s+(run|uses):/);
+        if (!m) continue;
+        const rest = line.slice(m[0].length).trim();
+        ciSteps.push(rest ? rest : m[1]);
+      }
     }
   }
   const allDeps = { ...pkg?.dependencies ?? {}, ...pkg?.devDependencies ?? {} };
@@ -13146,7 +13178,7 @@ async function generateOverview(options) {
       notable
     }
   };
-  const hasWebEntrypoint = fileExists("index.html", targetDir) || fileExists("app/layout.tsx", targetDir) || fileExists("src/App.tsx", targetDir) || fileExists("pages/_app.tsx", targetDir) || dirExists("public", targetDir);
+  const hasWebEntrypoint = fileExists("index.html", targetDir) || fileExists("app/layout.tsx", targetDir) || fileExists("src/App.tsx", targetDir) || fileExists("pages/_app.tsx", targetDir) || fileExists("vite.config.js", targetDir) || fileExists("vite.config.ts", targetDir) || fileExists("next.config.js", targetDir) || fileExists("next.config.mjs", targetDir) || fileExists("next.config.ts", targetDir);
   const isCli = Boolean(pkg?.bin);
   const isDockerized = fileExists("Dockerfile", targetDir) || fileExists("docker-compose.yml", targetDir) || fileExists("compose.yaml", targetDir);
   const hasReadme = fileExists("README.md", targetDir) || fileExists("README", targetDir) || fileExists("README.txt", targetDir);
@@ -13196,7 +13228,7 @@ async function generateOverview(options) {
   else concerns.push("No README \u2014 hard for new users/contributors to understand the project.");
   if (graph.surfaces.billing.active) {
     strengths.push("Billing surface detected \u2014 clear monetization path.");
-    const billingRisks = nativeFindings.filter(
+    const billingRisks = findings.filter(
       (f) => f.category === "Billing & Revenue Integrity" && f.severity === "critical"
     );
     if (billingRisks.length) {
@@ -13208,7 +13240,7 @@ async function generateOverview(options) {
   }
   if (graph.surfaces.aiLlm.active) {
     strengths.push("AI / LLM surface detected \u2014 modern AI-integrated product.");
-    const aiRisks = nativeFindings.filter(
+    const aiRisks = findings.filter(
       (f) => f.category === "AI Cost & Agent Safety" && f.severity === "critical"
     );
     if (aiRisks.length) {
@@ -13217,7 +13249,7 @@ async function generateOverview(options) {
     }
   }
   if (graph.surfaces.authDb.active) {
-    const authRisks = nativeFindings.filter(
+    const authRisks = findings.filter(
       (f) => f.category === "Auth & Access Control" && f.severity === "critical"
     );
     if (authRisks.length) {
@@ -13262,6 +13294,23 @@ async function generateOverview(options) {
 
 // src/overview/formatters.ts
 var sep = "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500";
+function surfaceForRisk(ruleId) {
+  if (ruleId.startsWith("berry:billing")) return "billing";
+  if (ruleId.startsWith("berry:ai")) return "ai";
+  if (ruleId.startsWith("berry:mcp")) return "mcp";
+  if (ruleId.startsWith("berry:auth")) return "auth";
+  return void 0;
+}
+function toAgentRisk(f) {
+  return {
+    ruleId: f.ruleId,
+    title: f.title,
+    severity: f.severity,
+    path: f.path,
+    line: f.line,
+    where: `${f.path}:${f.line}`
+  };
+}
 function formatOverviewText(report) {
   const lines = [];
   lines.push(`berry-check overview \u2014 ${report.targetDir}`);
@@ -13334,31 +13383,76 @@ function formatOverviewJson(report) {
   return JSON.stringify(report, null, 2);
 }
 function formatOverviewAgent(report) {
-  const lines = [];
-  lines.push(`Overview: ${report.targetDir}`);
-  lines.push(`Overall: ${report.overall.oneLiner}`);
-  lines.push(`Positioning: ${report.marketing.positioning}`);
-  lines.push(`Revenue exposure: ${report.business.revenueExposure}`);
-  lines.push(`Active surfaces: ${report.business.surfaces.filter((s) => s.active).map((s) => s.name).join(", ") || "none"}`);
-  lines.push(`Languages: ${report.development.languages.join(", ") || "none"}`);
-  lines.push(`Tests: ${report.development.testInfrastructure.hasTests ? "yes" : "no"}`);
-  lines.push(`CI: ${report.development.ci.hasCI ? "yes" : "no"}`);
-  lines.push(`CLI package: ${report.marketing.cliPackage ? "yes" : "no"}`);
-  lines.push(`README: ${report.marketing.readme ? "yes" : "no"}`);
-  lines.push("");
-  lines.push("Top concerns:");
-  for (const c of report.overall.concerns) lines.push(`  - ${c}`);
-  lines.push("");
-  lines.push("Top recommendations:");
-  for (const r of report.overall.recommendations.slice(0, 8)) lines.push(`  - ${r}`);
-  return lines.join("\n");
+  const { business, development, marketing, overall } = report;
+  const risks = business.risks.map(toAgentRisk);
+  const surfaces = business.surfaces.map((s) => ({
+    name: s.name,
+    active: s.active,
+    riskLevel: s.riskLevel,
+    risks: risks.filter((r) => surfaceForRisk(r.ruleId) === s.name)
+  }));
+  const payload = {
+    schema: "berrycheck/overview/1",
+    tool: report.tool,
+    version: report.version,
+    timestamp: report.timestamp,
+    targetDir: report.targetDir,
+    business: {
+      summary: business.summary,
+      revenueExposure: business.revenueExposure,
+      surfaces,
+      risks
+    },
+    development: {
+      summary: development.summary,
+      languages: development.languages,
+      frameworks: development.frameworks,
+      packageManagers: development.packageManagers,
+      testInfrastructure: development.testInfrastructure,
+      ci: {
+        workflowFiles: development.ci.workflowFiles,
+        hasCI: development.ci.hasCI
+      },
+      codeQuality: development.codeQuality,
+      git: development.git,
+      dependencies: development.dependencies
+    },
+    marketing: {
+      summary: marketing.summary,
+      positioning: marketing.positioning,
+      publicEntrypoint: marketing.publicEntrypoint,
+      cliPackage: marketing.cliPackage,
+      dockerized: marketing.dockerized,
+      readme: marketing.readme,
+      license: marketing.license,
+      targetAudience: marketing.targetAudience,
+      discovery: marketing.discovery
+    },
+    overall: {
+      oneLiner: overall.oneLiner,
+      strengths: overall.strengths,
+      concerns: overall.concerns,
+      recommendations: overall.recommendations
+    },
+    unverifiedChecks: [
+      {
+        id: "overview:gate-not-run",
+        check: "gate",
+        reason: "external adapters and gate verdict require scan",
+        howToVerify: "Run `npx berry-check scan <target-dir> --format agent` for external-adapter results and the gate verdict.",
+        source: "berry-check"
+      }
+    ],
+    gate: "not-run"
+  };
+  return JSON.stringify(payload, null, 2);
 }
 
 // src/index.ts
 var BERRYCHECK_VERSION = (() => {
   for (const rel of ["../package.json", "./package.json"]) {
     try {
-      const pkgPath = fileURLToPath3(new URL(rel, import.meta.url));
+      const pkgPath = fileURLToPath4(new URL(rel, import.meta.url));
       if (fs18.existsSync(pkgPath)) {
         const parsed = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
         if (parsed.version) return parsed.version;
