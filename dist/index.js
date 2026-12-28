@@ -213,7 +213,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
-    npxCommand: "npx --yes -p typescript@7.1.2 tsc",
+    npxCommand: "npx --yes -p typescript@5.5.3 tsc",
     installCommand: "npm i -D typescript",
     notes: "Standard TypeScript compiler check."
   },
@@ -3690,10 +3690,80 @@ async function scanOsvNative(graph, options = {}) {
   return { findings, queried: queries.length, hits, omittedDev, status: "ok" };
 }
 
+// src/adapters/standardAdapter.ts
+async function runStandardAdapter(opts) {
+  const {
+    adapter,
+    graph,
+    config,
+    options,
+    args,
+    parse,
+    assessedCategories = [],
+    findingCategory = adapter.category
+  } = opts;
+  const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
+  if (!resolved) {
+    return makeMissingAdapterResult(
+      adapter,
+      adapter.isRequired?.(graph) ? "required" : "optional",
+      buildMissingReason(adapter, allowFallback, `${adapter.name} binary not found.`)
+    );
+  }
+  const commandArgs = args(resolved.command);
+  const res = await execBinary(resolved.command, commandArgs, graph.rootDir, getTimeout2(adapter, config));
+  let findings = [];
+  let parsedOk = false;
+  try {
+    if (res.stdout.trim()) {
+      findings = parse(res.stdout, graph.rootDir);
+      parsedOk = true;
+    }
+  } catch {
+  }
+  const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+  const unverifiedChecks = [];
+  if (!ranOk) {
+    unverifiedChecks.push({
+      id: `UNV-ADAPTER-FAILED-${adapter.id.toUpperCase()}`,
+      check: `${adapter.name} (${adapter.category})`,
+      category: adapter.category,
+      reason: `${adapter.name} did not complete successfully.`,
+      howToVerify: adapter.installHint,
+      source: `adapter:${adapter.id}`
+    });
+  }
+  return {
+    adapterId: adapter.id,
+    findings,
+    unverifiedChecks,
+    status: {
+      id: adapter.id,
+      name: adapter.name,
+      binary: adapter.binary,
+      license: adapter.license,
+      licenseTier: adapter.licenseTier,
+      category: adapter.category,
+      emitsCategories: adapter.emitsCategories,
+      assessedCategories: ranOk ? assessedCategories : [],
+      available: ranOk ? true : !resolved.viaFallback,
+      resolvedPath: resolved.command,
+      executionClass: adapter.executionClass,
+      importance: adapter.isRequired?.(graph) ? "required" : "recommended",
+      applicable: true,
+      ran: ranOk,
+      skippedReason: ranOk ? void 0 : buildFailureSkippedReason(adapter, resolved, res, `${adapter.name} did not produce valid output`),
+      durationMs: res.durationMs,
+      findingsCount: findings.length
+    }
+  };
+}
+
 // src/adapters/registry.ts
 var MAX_CONCURRENT_ADAPTERS = 4;
 async function pLimit(factories, limit) {
   const results = new Array(factories.length);
+  if (factories.length === 0) return results;
   let idx = 0;
   let running = 0;
   let done = 0;
@@ -5505,75 +5575,45 @@ ${res.stderr}`;
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter("npm-audit");
-      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
-      if (!resolved) {
-        return makeMissingAdapterResult(
-          adapter,
-          "optional",
-          buildMissingReason(adapter, allowFallback, "npm binary not found.")
-        );
-      }
-      const res = await execBinary(
-        resolved.command,
-        [...resolved.prefixArgs, "audit", "--json", "--omit=dev"],
-        graph.rootDir,
-        getTimeout2(adapter, config)
-      );
-      const findings = [];
-      let parsedOk = false;
-      try {
-        if (res.stdout.trim()) {
-          const parsed = JSON.parse(res.stdout);
-          if (!parsed.error) {
-            parsedOk = true;
-            for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
-              const sev = (info.severity ?? "low").toLowerCase();
-              if (sev !== "critical" && sev !== "high") continue;
-              findings.push({
-                id: `NPM-AUDIT-${pkg}`,
-                ruleId: "npm-audit:vulnerability",
-                title: `Vulnerable dependency: ${pkg} (${sev})`,
-                description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
-                category: "Security & Secrets",
-                severity: sev === "critical" ? "critical" : "high",
-                confidence: 0.9,
-                path: "package-lock.json",
-                line: 1,
-                findingClass: `npm-vuln:${pkg}`,
-                dedupKey: "",
-                detectedBy: ["npm-audit"],
-                remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`
-              });
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["audit", "--json", "--omit=dev"],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              if (!parsed.error) {
+                for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
+                  const sev = (info.severity ?? "low").toLowerCase();
+                  if (sev !== "critical" && sev !== "high") continue;
+                  findings.push({
+                    id: `NPM-AUDIT-${pkg}`,
+                    ruleId: "npm-audit:vulnerability",
+                    title: `Vulnerable dependency: ${pkg} (${sev})`,
+                    description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
+                    category: "Security & Secrets",
+                    severity: sev === "critical" ? "critical" : "high",
+                    confidence: 0.9,
+                    path: "package-lock.json",
+                    line: 1,
+                    findingClass: `npm-vuln-${pkg}`,
+                    dedupKey: "",
+                    detectedBy: ["npm-audit"],
+                    remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`
+                  });
+                }
+              }
             }
+          } catch {
           }
-        }
-      } catch {
-      }
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
-      return {
-        adapterId: "npm-audit",
-        findings,
-        unverifiedChecks: [],
-        status: {
-          id: "npm-audit",
-          name: "npm audit",
-          binary: "npm",
-          license: adapter.license,
-          licenseTier: adapter.licenseTier,
-          category: adapter.category,
-          emitsCategories: adapter.emitsCategories,
-          assessedCategories: ranOk ? ["Security & Secrets"] : [],
-          available: ranOk ? true : !resolved.viaFallback,
-          resolvedPath: resolved.command,
-          executionClass: "static-read",
-          importance: "optional",
-          applicable: true,
-          ran: ranOk,
-          skippedReason: ranOk ? void 0 : "Offline or audit registry unavailable",
-          durationMs: res.durationMs,
-          findingsCount: findings.length
-        }
-      };
+          return findings;
+        },
+        assessedCategories: ["Security & Secrets"]
+      });
     }
   },
   {
@@ -13934,6 +13974,17 @@ export {
  *
  * Never swallows network/API failures as a clean scan: returns an explicit
  * status ('ok' | 'offline' | 'error') so the gate reports honest unverified gaps.
+ */
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Standard adapter runner — encapsulates the boilerplate every adapter's
+ * `run()` repeats: resolve binary → execute → parse output → build status.
+ *
+ * Adapters pass only their args-builder and parse function. The helper
+ * handles missing-binary results, parse errors, timeouts, and unverified
+ * checks uniformly, so no adapter is a hand-written snowflake.
  */
 /**
  * @license SPDX-License-Identifier: Apache-2.0

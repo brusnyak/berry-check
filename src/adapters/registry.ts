@@ -24,6 +24,7 @@ import {
 import { resolveCachedBinary } from './bin-cache.ts';
 import { binaryPinFor } from './binary-pins.ts';
 import { scanOsvNative } from './osv-native.ts';
+import { runStandardAdapter } from './standardAdapter.ts';
 
 // Maximum number of adapters allowed to run concurrently.
 // Prevents CI from being overwhelmed by 30+ simultaneous subprocesses.
@@ -83,7 +84,7 @@ import type {
   UnverifiedCheck,
 } from '../types.ts';
 
-function getTimeout(adapter: AdapterDescriptor, config: BerryConfig): number {
+export function getTimeout(adapter: AdapterDescriptor, config: BerryConfig): number {
   return config.timeouts?.[adapter.id] ?? adapter.defaultTimeoutMs;
 }
 
@@ -180,7 +181,7 @@ function getCatalogMeta(adapter: AdapterDescriptor) {
   };
 }
 
-async function resolveAdapterExec(
+export async function resolveAdapterExec(
   adapter: AdapterDescriptor,
   graph: CapabilityGraph,
   config: BerryConfig,
@@ -332,7 +333,7 @@ function resolveOpengrepConfig(
   return { configArg: 'p/security-audit', source: 'default' };
 }
 
-function buildMissingReason(
+export function buildMissingReason(
   adapter: AdapterDescriptor,
   allowFallback: boolean,
   baseMsg: string
@@ -352,7 +353,7 @@ function buildMissingReason(
   return install ? `${baseMsg} Install via: ${install}` : baseMsg;
 }
 
-function buildFailureSkippedReason(
+export function buildFailureSkippedReason(
   adapter: AdapterDescriptor,
   resolved: ResolvedBinary,
   res: ExecBinaryResult,
@@ -377,7 +378,7 @@ function buildFailureSkippedReason(
   return stderrLine ? `${fallbackMsg} (${stderrLine})` : fallbackMsg;
 }
 
-function makeMissingAdapterResult(
+export function makeMissingAdapterResult(
   adapter: AdapterDescriptor,
   importance: 'required' | 'recommended' | 'optional',
   reason: string
@@ -2304,82 +2305,49 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('npm-audit');
-      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
-      if (!resolved) {
-        return makeMissingAdapterResult(
-          adapter,
-          'optional',
-          buildMissingReason(adapter, allowFallback, 'npm binary not found.')
-        );
-      }
-
-      const res = await execBinary(
-        resolved.command,
-        [...resolved.prefixArgs, 'audit', '--json', '--omit=dev'],
-        graph.rootDir,
-        getTimeout(adapter, config)
-      );
-      const findings: Finding[] = [];
-      let parsedOk = false;
-
-      try {
-        if (res.stdout.trim()) {
-          const parsed = JSON.parse(res.stdout) as {
-            vulnerabilities?: Record<string, { severity?: string; via?: unknown[]; fixAvailable?: boolean | object }>;
-            error?: { summary?: string };
-          };
-          if (!parsed.error) {
-            parsedOk = true;
-            for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
-              const sev = (info.severity ?? 'low').toLowerCase();
-              if (sev !== 'critical' && sev !== 'high') continue;
-              findings.push({
-                id: `NPM-AUDIT-${pkg}`,
-                ruleId: 'npm-audit:vulnerability',
-                title: `Vulnerable dependency: ${pkg} (${sev})`,
-                description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
-                category: 'Security & Secrets',
-                severity: sev === 'critical' ? 'critical' : 'high',
-                confidence: 0.9,
-                path: 'package-lock.json',
-                line: 1,
-                findingClass: `npm-vuln:${pkg}`,
-                dedupKey: '',
-                detectedBy: ['npm-audit'],
-                remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`,
-              });
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['audit', '--json', '--omit=dev'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout) as {
+                vulnerabilities?: Record<string, { severity?: string; via?: unknown[]; fixAvailable?: boolean | object }>;
+                error?: { summary?: string };
+              };
+              if (!parsed.error) {
+                for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
+                  const sev = (info.severity ?? 'low').toLowerCase();
+                  if (sev !== 'critical' && sev !== 'high') continue;
+                  findings.push({
+                    id: `NPM-AUDIT-${pkg}`,
+                    ruleId: 'npm-audit:vulnerability',
+                    title: `Vulnerable dependency: ${pkg} (${sev})`,
+                    description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
+                    category: 'Security & Secrets',
+                    severity: sev === 'critical' ? 'critical' : 'high',
+                    confidence: 0.9,
+                    path: 'package-lock.json',
+                    line: 1,
+                    findingClass: `npm-vuln-${pkg}`,
+                    dedupKey: '',
+                    detectedBy: ['npm-audit'],
+                    remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`,
+                  });
+                }
+              }
             }
+          } catch {
+            // ignore offline/network error
           }
-        }
-      } catch {
-        // ignore offline/network error
-      }
-
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
-      return {
-        adapterId: 'npm-audit',
-        findings,
-        unverifiedChecks: [],
-        status: {
-          id: 'npm-audit',
-          name: 'npm audit',
-          binary: 'npm',
-          license: adapter.license,
-          licenseTier: adapter.licenseTier,
-          category: adapter.category,
-          emitsCategories: adapter.emitsCategories,
-          assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: ranOk ? true : !resolved.viaFallback,
-          resolvedPath: resolved.command,
-          executionClass: 'static-read',
-          importance: 'optional',
-          applicable: true,
-          ran: ranOk,
-          skippedReason: ranOk ? undefined : 'Offline or audit registry unavailable',
-          durationMs: res.durationMs,
-          findingsCount: findings.length,
+          return findings;
         },
-      };
+        assessedCategories: ['Security & Secrets'],
+      });
     },
   },
   {

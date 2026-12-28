@@ -213,7 +213,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
-    npxCommand: 'npx --yes -p typescript@7.1.2 tsc',
+    npxCommand: 'npx --yes -p typescript@5.5.3 tsc',
     installCommand: 'npm i -D typescript',
     notes: 'Standard TypeScript compiler check.',
   },

@@ -566,7 +566,7 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
 
     expect(tsc?.ran).toBe(false);
     expect(tsc?.available).toBe(false);
-    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript@7.1.2 tsc" failed');
+    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript@5.5.3 tsc" failed');
   });
 
   it('keeps pytest and promptfoo gated behind --exec even when allowNpx is true', async () => {
