@@ -10,12 +10,12 @@ verdict, locks (packet+handle per key), worktrees, live dispatches.
 
 - Branch `agent/ideal-state-p0` @ `0e673a7` (local only, never pushed).
   Landed: P2 `1c76f2b`, P4 `90b6466` (+PASS review), P3 `e73cb4f` (+PASS review).
-- In flight: P1 re-review `pkt1v` ctx_bc0be0cc0c2e (NIM_3 lock,
-  term_181c11cd) reviewing fix `0e1e004`; P5 fix round 1 `pkt5`
-  ctx_8071557fdde4 (NIM_5 lock, term_8e1de9bb) pinning fallbackCommands.
-- Implemented, unlanded: P1 `9615943`+`0e1e004` (brusnyak/pkt1),
-  P5 `5cfa115` (brusnyak/pkt5, pre-fix). Queued: P6 docs packet
-  (docs/fleet/P6.md, NIM_7), final whole-branch review, dist rebuild.
+- Landed since: P1 `d14f9bf`+`8d5c637` (re-review PASS/PASS, pkt1/pkt1v
+  cleaned up). In flight: P5 fix round 1 `pkt5` ctx_8071557fdde4
+  (NIM_5 lock, term_8e1de9bb) pinning fallbackCommands.
+- Implemented, unlanded: P5 `5cfa115` (brusnyak/pkt5, pre-fix).
+  Queued: P5 re-review + landing, P6 docs packet (docs/fleet/P6.md,
+  NIM_7), final whole-branch review, dist rebuild.
 
 ## Wake playbooks (per worker_done)
 
