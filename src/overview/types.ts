@@ -90,4 +90,89 @@ export interface OverviewReport {
   overall: OverallAssessment;
 }
 
+// --- Agent-readable JSON schema: "berrycheck/overview/1" ---
+// Returned by formatOverviewAgent. Keep this shape stable; consumers (agents,
+// CI tooling) depend on the field names below.
+
+export interface OverviewAgentRisk {
+  ruleId: string;
+  title: string;
+  severity: Severity;
+  path: string;
+  line: number;
+  /** `path:line`, ready to pass to `npx berry-check check-files <path>`. */
+  where: string;
+}
+
+export interface OverviewAgentSurface {
+  name: string;
+  active: boolean;
+  riskLevel: 'none' | 'low' | 'medium' | 'high';
+  risks: OverviewAgentRisk[];
+}
+
+export interface OverviewAgentBusiness {
+  summary: string;
+  revenueExposure: 'low' | 'medium' | 'high';
+  /** Per-surface risks (each risk appears under its matching surface). */
+  surfaces: OverviewAgentSurface[];
+  /** All native business risks with path:line + ruleId. */
+  risks: OverviewAgentRisk[];
+}
+
+export interface OverviewAgentDevelopment {
+  summary: string;
+  languages: string[];
+  frameworks: string[];
+  packageManagers: string[];
+  testInfrastructure: TestSignal;
+  ci: { workflowFiles: string[]; hasCI: boolean };
+  codeQuality: DevelopmentOverview['codeQuality'];
+  git: DevelopmentOverview['git'];
+  dependencies: DevelopmentOverview['dependencies'];
+}
+
+export interface OverviewAgentMarketing {
+  summary: string;
+  positioning: MarketingOverview['positioning'];
+  publicEntrypoint: boolean;
+  cliPackage: boolean;
+  dockerized: boolean;
+  readme: boolean;
+  license: string;
+  targetAudience: string;
+  discovery: string[];
+}
+
+export interface OverviewAgentOverall {
+  oneLiner: string;
+  strengths: string[];
+  concerns: string[];
+  recommendations: string[];
+}
+
+export interface OverviewAgentUnverifiedCheck {
+  id: string;
+  check: string;
+  reason: string;
+  howToVerify: string;
+  source: string;
+}
+
+export interface OverviewAgentReport {
+  schema: 'berrycheck/overview/1';
+  tool: 'berry-check';
+  version: string;
+  timestamp: string;
+  targetDir: string;
+  business: OverviewAgentBusiness;
+  development: OverviewAgentDevelopment;
+  marketing: OverviewAgentMarketing;
+  overall: OverviewAgentOverall;
+  unverifiedChecks: OverviewAgentUnverifiedCheck[];
+  /** The overview command runs native analyzers only; the gate verdict is
+   *  produced by `scan`, so the gate is not run here. */
+  gate: 'not-run';
+}
+
 export { type TestSignal };

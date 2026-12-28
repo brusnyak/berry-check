@@ -5,9 +5,35 @@
  * and agent-readable text.
  */
 
-import type { OverviewReport } from './types.ts';
+import type {
+  BusinessRisk,
+  OverviewAgentReport,
+  OverviewAgentRisk,
+  OverviewAgentSurface,
+  OverviewReport,
+} from './types.ts';
 
 const sep = '──────────────────────────────────────────────────────────────';
+
+/** Map a native business ruleId to the overview surface label it belongs to. */
+function surfaceForRisk(ruleId: string): string | undefined {
+  if (ruleId.startsWith('berry:billing')) return 'billing';
+  if (ruleId.startsWith('berry:ai')) return 'ai';
+  if (ruleId.startsWith('berry:mcp')) return 'mcp';
+  if (ruleId.startsWith('berry:auth')) return 'auth';
+  return undefined;
+}
+
+function toAgentRisk(f: BusinessRisk): OverviewAgentRisk {
+  return {
+    ruleId: f.ruleId,
+    title: f.title,
+    severity: f.severity,
+    path: f.path,
+    line: f.line,
+    where: `${f.path}:${f.line}`,
+  };
+}
 
 export function formatOverviewText(report: OverviewReport): string {
   const lines: string[] = [];
@@ -89,22 +115,69 @@ export function formatOverviewJson(report: OverviewReport): string {
 }
 
 export function formatOverviewAgent(report: OverviewReport): string {
-  const lines: string[] = [];
-  lines.push(`Overview: ${report.targetDir}`);
-  lines.push(`Overall: ${report.overall.oneLiner}`);
-  lines.push(`Positioning: ${report.marketing.positioning}`);
-  lines.push(`Revenue exposure: ${report.business.revenueExposure}`);
-  lines.push(`Active surfaces: ${report.business.surfaces.filter((s) => s.active).map((s) => s.name).join(', ') || 'none'}`);
-  lines.push(`Languages: ${report.development.languages.join(', ') || 'none'}`);
-  lines.push(`Tests: ${report.development.testInfrastructure.hasTests ? 'yes' : 'no'}`);
-  lines.push(`CI: ${report.development.ci.hasCI ? 'yes' : 'no'}`);
-  lines.push(`CLI package: ${report.marketing.cliPackage ? 'yes' : 'no'}`);
-  lines.push(`README: ${report.marketing.readme ? 'yes' : 'no'}`);
-  lines.push('');
-  lines.push('Top concerns:');
-  for (const c of report.overall.concerns) lines.push(`  - ${c}`);
-  lines.push('');
-  lines.push('Top recommendations:');
-  for (const r of report.overall.recommendations.slice(0, 8)) lines.push(`  - ${r}`);
-  return lines.join('\n');
+  const { business, development, marketing, overall } = report;
+  const risks = business.risks.map(toAgentRisk);
+  const surfaces: OverviewAgentSurface[] = business.surfaces.map((s) => ({
+    name: s.name,
+    active: s.active,
+    riskLevel: s.riskLevel,
+    risks: risks.filter((r) => surfaceForRisk(r.ruleId) === s.name),
+  }));
+
+  const payload: OverviewAgentReport = {
+    schema: 'berrycheck/overview/1',
+    tool: report.tool,
+    version: report.version,
+    timestamp: report.timestamp,
+    targetDir: report.targetDir,
+    business: {
+      summary: business.summary,
+      revenueExposure: business.revenueExposure,
+      surfaces,
+      risks,
+    },
+    development: {
+      summary: development.summary,
+      languages: development.languages,
+      frameworks: development.frameworks,
+      packageManagers: development.packageManagers,
+      testInfrastructure: development.testInfrastructure,
+      ci: {
+        workflowFiles: development.ci.workflowFiles,
+        hasCI: development.ci.hasCI,
+      },
+      codeQuality: development.codeQuality,
+      git: development.git,
+      dependencies: development.dependencies,
+    },
+    marketing: {
+      summary: marketing.summary,
+      positioning: marketing.positioning,
+      publicEntrypoint: marketing.publicEntrypoint,
+      cliPackage: marketing.cliPackage,
+      dockerized: marketing.dockerized,
+      readme: marketing.readme,
+      license: marketing.license,
+      targetAudience: marketing.targetAudience,
+      discovery: marketing.discovery,
+    },
+    overall: {
+      oneLiner: overall.oneLiner,
+      strengths: overall.strengths,
+      concerns: overall.concerns,
+      recommendations: overall.recommendations,
+    },
+    unverifiedChecks: [
+      {
+        id: 'overview:gate-not-run',
+        check: 'gate',
+        reason: 'external adapters and gate verdict require scan',
+        howToVerify:
+          'Run `npx berry-check scan <target-dir> --format agent` for external-adapter results and the gate verdict.',
+        source: 'berry-check',
+      },
+    ],
+    gate: 'not-run',
+  };
+  return JSON.stringify(payload, null, 2);
 }
