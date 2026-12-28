@@ -19,7 +19,8 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 ## Completions
 - Task P2: complete (commits e06c6e4..1c76f2b, lead-reviewed, gate 2 passed + lint clean)
-- Task P4: complete (commits 553023a..90b6466, lead-reviewed, merged gate 5 passed + lint clean) — blackbox re-verification packet pkt4v dispatched ctx_3901908caee9 (NIM_6)
+- Task P4: complete (commits 553023a..90b6466, lead-reviewed, merged gate 5 passed + lint clean)
+- Task P4 review: clean (verifier pkt4v ctx_3901908caee9 NIM_6 — Spec PASS, Quality PASS; 5/5 tests + lint run by verifier, own negative probe public/+vite.config.ts=true and dash-less run: lines not harvested; Minors parked: weak positioning assertion tests/overview-marketing.test.ts:66, safeExec git stderr noise pre-existing; verifier dist regen restored, worktree left clean)
 
 ## In flight
 - P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5 pkt5 ctx_9faabbc445d5 (NIM_5)
