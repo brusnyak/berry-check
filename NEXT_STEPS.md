@@ -5,8 +5,9 @@
 > `docs/fleet/LEDGER.md`. FLEET COMPLETE 2026-12-28: P1–P6 + final review
 > all landed/reviewed (branch agent/ideal-state-p0, not pushed); dist
 > rebuilt 3668c16; cleanup done, ticket T-20261228-05 done. Next actions
-> are owner decisions: push/tag/publish, optional notch bridge packet
-> (docs/NOTCH-RESEARCH.md).
+> are owner decisions: push/tag/publish. (Notch/island is orchestration-side,
+> excluded from berry scope — see docs/NOTCH-RESEARCH.md header.) Berry next:
+> docs/ROAST-POST-FLEET.md achievable-ideal packets.
 
 Branch `agent/ideal-state-p0` (NOT pushed, NOT committed since 4178de4). Working tree has uncommitted changes.
 

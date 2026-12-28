@@ -1,5 +1,10 @@
 # Notch / Dynamic Island status overview — research (2026-12-28)
 
+Scope: **orchestration-side only — NOT berry-check roadmap.** Berry-check
+does not own notch work; this note lives here for convenience and as the
+input to a separate bridge/issue. Berry's own next steps are in
+docs/ROAST-POST-FLEET.md.
+
 Question: minimalistic glanceable overview of fleet/agent work in the
 macOS notch, with a Windows equivalent despite Windows having no notch.
 Is there an open-source solution, or should this be contributed to Orca?
