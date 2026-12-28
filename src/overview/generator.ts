@@ -7,8 +7,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { buildCapabilityGraph } from '../context.ts';
-import { DEFAULT_CONFIG } from '../config.ts';
+import { fileURLToPath } from 'node:url';
+import { buildCapabilityGraph, isPathIgnored } from '../context.ts';
+import { loadConfig } from '../config.ts';
 import { analyzeBillingSurface } from '../analyzers/billing.ts';
 import { analyzeAiLlmSurface } from '../analyzers/aiLlm.ts';
 import { analyzeMcpSurface } from '../analyzers/mcp.ts';
@@ -33,10 +34,22 @@ import {
   surfaceRiskLevel,
 } from './helpers.ts';
 
+// Resolve the tool version from the package.json next to this module, never
+// from process.cwd(), so `berry-check overview <target>` always reports its
+// own version even when run from a fixture directory whose package.json
+// declares a different version. Works both on the source layout
+// (src/overview/ is two levels above the repo root) and on the bundled
+// dist/ layout (dist/ is one level above the repo root).
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+
 export const BERRYCHECK_VERSION = (() => {
-  for (const rel of ['../package.json', './package.json']) {
+  const candidates = [
+    path.join(MODULE_DIR, 'package.json'),
+    path.join(MODULE_DIR, '..', 'package.json'),
+    path.join(MODULE_DIR, '..', '..', 'package.json'),
+  ];
+  for (const pkgPath of candidates) {
     try {
-      const pkgPath = path.join(process.cwd(), rel);
       if (fs.existsSync(pkgPath)) {
         const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
         if (parsed.version) return parsed.version;
@@ -54,7 +67,10 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   const timestamp = new Date().toISOString();
 
   // --- Capability graph (fast, cached reads, no external binaries) ---
-  const config = DEFAULT_CONFIG;
+  // Honour the target directory's .berrycheck.json (ignores etc.) instead of
+  // DEFAULT_CONFIG, which bypassed ignore[] and flagged ignored paths.
+  const config = loadConfig(targetDir).config;
+  const ignorePatterns = config.ignore ?? [];
   const graph = await buildCapabilityGraph(targetDir, 'full', config);
 
   // --- Native analyzers for business risks (fast, no external binaries) ---
@@ -80,6 +96,12 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   } catch {
     // ignore
   }
+
+  // Exclude native findings whose paths are ignored by the target config
+  // (.berrycheck.json ignore[]), so overview honours the same ignore[] as scan.
+  const findings = nativeFindings.filter(
+    (f) => !isPathIgnored(f.path, ignorePatterns),
+  );
 
   // --- Business overview ---
   const surfaceDefs: Array<{
@@ -121,7 +143,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   ];
 
   const surfaces: SurfaceOverview[] = surfaceDefs.map((s) => {
-    const risk = surfaceRiskLevel(s.name, s.active, nativeFindings);
+    const risk = surfaceRiskLevel(s.name, s.active, findings);
     return {
       name: s.label,
       active: s.active,
@@ -136,7 +158,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   if (graph.surfaces.aiLlm.active) monetization.push('AI / LLM usage detected (potential API-cost exposure)');
   if (graph.surfaces.cliPackage.active) monetization.push('CLI package (distributable tool)');
 
-  const businessRisks: BusinessRisk[] = nativeFindings
+  const businessRisks: BusinessRisk[] = findings
     .filter((f) => f.severity === 'critical' || f.severity === 'high')
     .slice(0, 10)
     .map((f) => ({
@@ -293,7 +315,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
 
   if (graph.surfaces.billing.active) {
     strengths.push('Billing surface detected — clear monetization path.');
-    const billingRisks = nativeFindings.filter(
+    const billingRisks = findings.filter(
       (f) => f.category === 'Billing & Revenue Integrity' && f.severity === 'critical'
     );
     if (billingRisks.length) {
@@ -306,7 +328,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
 
   if (graph.surfaces.aiLlm.active) {
     strengths.push('AI / LLM surface detected — modern AI-integrated product.');
-    const aiRisks = nativeFindings.filter(
+    const aiRisks = findings.filter(
       (f) => f.category === 'AI Cost & Agent Safety' && f.severity === 'critical'
     );
     if (aiRisks.length) {
@@ -316,7 +338,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   }
 
   if (graph.surfaces.authDb.active) {
-    const authRisks = nativeFindings.filter(
+    const authRisks = findings.filter(
       (f) => f.category === 'Auth & Access Control' && f.severity === 'critical'
     );
     if (authRisks.length) {
