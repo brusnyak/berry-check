@@ -14,6 +14,7 @@ import { DEFAULT_IGNORE_DIRS } from '../config.ts';
 import { isPathIgnored } from '../context.ts';
 import {
   execBinary,
+  fallbackAllowed,
   probeVersion,
   redactSecretSnippet,
   resolveBinary,
@@ -155,8 +156,7 @@ async function resolveAdapterExec(
     };
   }
 
-  const allowFallback =
-    options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+  const allowFallback = fallbackAllowed(options, config);
   const meta = getCatalogMeta(adapter);
   const candidates =
     adapter.altBinaries && adapter.altBinaries.length > 0

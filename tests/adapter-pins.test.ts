@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ADAPTER_CATALOG } from '../src/adapters/catalog.ts';
+import { fallbackAllowed } from '../src/adapters/runner.ts';
 
 /**
  * Supply-chain gate: every adapter fallback spec must be pinned to an exact
@@ -57,5 +58,29 @@ describe('adapter fallback pins', () => {
     // eslint-disable-next-line no-console
     console.log(`adapter fallback specs: ${pinned} total, ${floating.length} floating`);
     expect(floating).toEqual([]);
+  });
+});
+
+/**
+ * Final-review fix: `--offline` must fail closed — tier-3 fallback runners
+ * (npx/uvx/pipx/go run) download missing adapters, so offline disables
+ * fallbackAllowed even when allowNpx/config permit it. Local binaries and
+ * the verified cache are unaffected (they don't pass through this helper).
+ */
+describe('fallbackAllowed (--offline fails closed)', () => {
+  it('offline disables fallbacks even when allowNpx is set', () => {
+    expect(fallbackAllowed({ allowNpx: true, offline: true }, { allowNpx: true })).toBe(false);
+    expect(fallbackAllowed({ offline: true }, { allowNpx: true })).toBe(false);
+  });
+
+  it('explicit --no-allow-npx still disables fallbacks', () => {
+    expect(fallbackAllowed({ allowNpx: false }, { allowNpx: true })).toBe(false);
+  });
+
+  it('defaults follow allowNpx/config when not offline', () => {
+    expect(fallbackAllowed({ allowNpx: true }, { allowNpx: false })).toBe(true);
+    expect(fallbackAllowed({}, { allowNpx: true })).toBe(true);
+    expect(fallbackAllowed({}, { allowNpx: false })).toBe(false);
+    expect(fallbackAllowed({}, {})).toBe(false);
   });
 });

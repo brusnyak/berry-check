@@ -11,7 +11,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execBinary, resolveBinary } from './runner.ts';
+import { execBinary, fallbackAllowed, resolveBinary } from './runner.ts';
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -137,8 +137,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'biome')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('biome', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -359,8 +358,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'kubeconform')!;
       const targets = graph.allFiles.filter((f) => isK8sYaml(f, graph.rootDir));
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('kubeconform', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -701,8 +699,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'oxlint')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('oxlint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -812,8 +809,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
         return makeSkippedResult(adapter, 'No package-lock.json or yarn.lock found', false);
       }
 
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('lockfile-lint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -928,8 +924,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'secretlint')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('secretlint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,

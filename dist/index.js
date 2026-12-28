@@ -654,6 +654,10 @@ function getOwnBinDirs() {
   }
   return dirs;
 }
+function fallbackAllowed(options, config) {
+  if (options.offline) return false;
+  return options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+}
 function findLocalBinary(binary, rootDir) {
   const home = os.homedir();
   const candidates = [
@@ -878,7 +882,7 @@ var TIER2_EXTRA_ADAPTERS = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === "biome");
-      const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary("biome", graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand
@@ -1075,7 +1079,7 @@ var TIER2_EXTRA_ADAPTERS = [
     run: async (graph, config, options) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === "kubeconform");
       const targets = graph.allFiles.filter((f) => isK8sYaml(f, graph.rootDir));
-      const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary("kubeconform", graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand
@@ -1386,7 +1390,7 @@ var TIER2_EXTRA_ADAPTERS = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === "oxlint");
-      const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary("oxlint", graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand
@@ -1489,7 +1493,7 @@ var TIER2_EXTRA_ADAPTERS = [
       if (!lockPath) {
         return makeSkippedResult(adapter, "No package-lock.json or yarn.lock found", false);
       }
-      const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary("lockfile-lint", graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand
@@ -1596,7 +1600,7 @@ var TIER2_EXTRA_ADAPTERS = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === "secretlint");
-      const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary("secretlint", graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand
@@ -3773,7 +3777,7 @@ async function resolveAdapterExec(adapter, graph, config, options) {
       resolvedBinaryName: adapter.binary
     };
   }
-  const allowFallback = options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+  const allowFallback = fallbackAllowed(options, config);
   const meta = getCatalogMeta(adapter);
   const candidates = adapter.altBinaries && adapter.altBinaries.length > 0 ? adapter.altBinaries : [adapter.binary];
   const normalize = (raw) => typeof raw === "string" ? { command: raw, prefixArgs: [], viaFallback: false } : raw;
