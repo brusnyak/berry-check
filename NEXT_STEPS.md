@@ -56,7 +56,10 @@ Deleted old `src/overview.ts`.
 ## 2026-12-28 lead audit + fleet prep (supersedes Pi's "yes, unconditionally")
 - Reproduced 17/17 audit claims on seeded fixtures: `docs/AUDIT-REPRO-2026-12-28.md` (flag swallowing exit 0, config-ignore bypass, version leak 9.9.9, marketing/CI invention, floating pins 21/22, published npx has no overview). `npm run lint` clean; full `npm test` unverified (hung >2 min, killed SIGTERM).
 - Reconsidered design: flag-aware default (no flags → overview; any gate flag → scan) + berry staged at every dev step (orient → check-files → plan/roast → scan → probe). See AUDIT-REPRO §Reconsidered design.
-- Docs updated: `docs/BRIEF.md` hostile-audit + Today, `README.md` intro + Usage, this file. Fleet instructions: `docs/PI-FLEET.md` + packets `docs/fleet/P1.md`…`P6.md` (Pi per packet, NIM_1–NIM_6 via fnox; recipe smoke-tested OK on NIM_1; reviewer NIM_7 read-only). Fleet NOT launched yet.
+- Docs updated: `docs/BRIEF.md` hostile-audit + Today, `README.md` intro + Usage, this file. Fleet instructions: `docs/PI-FLEET.md` + packets `docs/fleet/P1.md`…`P6.md` (Pi per packet, NIM_1–NIM_6 via fnox; recipe smoke-tested OK on NIM_1; reviewer NIM_7 read-only).
+- Base committed locally `e06c6e4` on `agent/ideal-state-p0` (not pushed). Orchestration Run `run_5e9b4d640038` launched via Orca low-level topology (per-worker fnox NIM key in terminal command): wave 1 = P1 task_bcaf3c715d7a dispatch ctx_b5fa4112fa50 in `~/orca/workspaces/berry-check/pkt1` (NIM_1), P2 task_b061e5f20202 dispatch ctx_0be703dba8c0 in `…/pkt2` (NIM_2). On each worker_done: review worktree diff, run its Gate, merge; then launch P3/P4 (after P2), P5 ∥, P6 last, reviewer NIM_7.
+- P2 DONE: lead reviewed diff (generator.ts only + test, scoped), re-ran Gate (overview-config 2 passed, lint clean), committed `1c76f2b` on brusnyak/pkt2, fast-forward merged into agent/ideal-state-p0.
+- Wave 2 launched: P3 task_e66495a36046 dispatch ctx_cb76248cc194 (pkt3, NIM_3), P4 task_81f566883414 dispatch ctx_b69062dcd6c5 (pkt4, NIM_4), both base 1c76f2b. P1 (pkt1) still running. Remaining: P5 (NIM_5), P6 (NIM_6, after merges), reviewer NIM_7; rebuild dist after all merges.
 
 ## REMAINING
 

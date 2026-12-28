@@ -4,6 +4,11 @@ Lead mode (`~/ai-context/rules/delegation.md`): one writer per worktree,
 max 2 writers at once, read-only reviewers beside them, lead re-runs every
 gate and drives the real CLI. Evidence base: `docs/AUDIT-REPRO-2026-12-28.md`
 (all rows reproduced live — workers do not re-litigate them).
+**Governing skill: `fleet-lead`** (active, `skill_mgr check` clean for it) —
+foundations land first, packets land one at a time through a merge queue
+(gate re-run on the merged result after each landing), workers never touch
+generated files (`dist/`, lockfiles) or merge; the lead regenerates hot
+files at merge time.
 
 ## Step 0 — lead only, before any worker
 
