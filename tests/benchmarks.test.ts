@@ -121,6 +121,26 @@ describe('Clean Service fixture strict gate verification', () => {
         console.log(JSON.stringify({ results: [] }));
         process.exit(0);
       `,
+      eslint: `
+        console.log(JSON.stringify([]));
+        process.exit(0);
+      `,
+      cspell: `
+        console.log(JSON.stringify({ files: [] }));
+        process.exit(0);
+      `,
+      knip: `
+        console.log(JSON.stringify({ dependencies: [] }));
+        process.exit(0);
+      `,
+      mypy: `
+        console.log(JSON.stringify([]));
+        process.exit(0);
+      `,
+      deptry: `
+        console.log(JSON.stringify([]));
+        process.exit(0);
+      `,
     });
     process.env.PATH = `${binDir}${path.delimiter}${originalPath}`;
 

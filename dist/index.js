@@ -589,6 +589,191 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: false,
     notes: "Candidate --exec adapter for UK AISI agent evaluation suites."
+  },
+  {
+    id: "eslint",
+    name: "ESLint",
+    binary: "eslint",
+    repo: "eslint/eslint",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "JS/TS linting & bug-pattern detection (flat-config compatible)",
+    outputFlags: "--format json",
+    executionClass: "static-read",
+    supportsDiff: true,
+    implemented: true,
+    npxCommand: "npx --yes eslint@9.9.1",
+    installCommand: "npm i -D eslint",
+    notes: "Official first-party MIT npm package; activated when eslint.config.* or .eslintrc* exists."
+  },
+  {
+    id: "cspell",
+    name: "cspell",
+    binary: "cspell",
+    repo: "streetsidesoftware/cspell",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Markdown & source-code spell checking for docs/content tier",
+    outputFlags: "--format json --no-progress",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "npx --yes cspell@8.15.2",
+    installCommand: "npm i -D cspell",
+    notes: "Official MIT npm package for documentation/content spell checking (S3 content tier)."
+  },
+  {
+    id: "markdownlint-cli2",
+    name: "markdownlint-cli2",
+    binary: "markdownlint-cli2",
+    repo: "DavidAnson/markdownlint-cli2",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Markdown linting for docs/content tier",
+    outputFlags: "--format json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "npx --yes markdownlint-cli2@0.14.0",
+    installCommand: "npm i -D markdownlint-cli2",
+    notes: "Official MIT npm package for markdown linting (S3 content tier)."
+  },
+  {
+    id: "mypy",
+    name: "mypy",
+    binary: "mypy",
+    repo: "python/mypy",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Python static type checking beyond ruff",
+    outputFlags: "--json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "uvx mypy@1.11.2",
+    fallbackCommands: ["pipx run mypy@1.11.2"],
+    installCommand: "uv tool install mypy || pip install mypy",
+    notes: "Official MIT Python type checker; complements ruff S rules for Python depth (S5)."
+  },
+  {
+    id: "deptry",
+    name: "deptry",
+    binary: "deptry",
+    repo: "danielnelsonx/deptry",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Python unused-dependency detection",
+    outputFlags: "--output-format json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "uvx deptry@0.12.0",
+    fallbackCommands: ["pipx run deptry@0.12.0"],
+    installCommand: "uv tool install deptry || pip install deptry",
+    notes: "MIT Python dependency linter for unused/missing deps (S5 Python depth)."
+  },
+  {
+    id: "staticcheck",
+    name: "staticcheck",
+    binary: "staticcheck",
+    repo: "dominikh/go-tools",
+    license: "BSD-3-Clause",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Go linter: safety bugs, idioms, simplifications beyond gosec",
+    outputFlags: "-f json ./...",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "go run honnef.co/go/tools/cmd/staticcheck@v0.4.8",
+    installCommand: "go install honnef.co/go/tools/cmd/staticcheck@latest",
+    notes: "BSD-3-Clause Go linter for safety & idioms; complements gosec/govulncheck (S5 Go depth)."
+  },
+  {
+    id: "syft",
+    name: "Syft",
+    binary: "syft",
+    repo: "anchore/syft",
+    license: "Apache-2.0",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "SBOM generation (CycloneDX) + license inventory for supply chain",
+    outputFlags: "dir . -o cyclonedx-json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: false,
+    installCommand: "brew install syft || go install github.com/anchore/syft/cmd/syft@latest",
+    notes: "Apache-2.0 SBOM generator for CycloneDX output + license inventory; candidate adapter (Phase 2)."
+  },
+  {
+    id: "tflint",
+    name: "tflint",
+    binary: "tflint",
+    repo: "terraform-linters/tflint",
+    license: "MPL-2.0",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Terraform linter for IaC depth beyond trivy config scans",
+    outputFlags: "--format json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: false,
+    installCommand: "brew install tflint || go install github.com/terraform-linters/tflint/cmd/tflint@latest",
+    notes: "MPL-2.0 Terraform linter for IaC depth; candidate adapter (Phase 2)."
+  },
+  {
+    id: "conftest",
+    name: "conftest",
+    binary: "conftest",
+    repo: "open-policy-agent/conftest",
+    license: "Apache-2.0",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "OPA policy testing for Kubernetes/Terraform/IaC configs",
+    outputFlags: "test --output json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: false,
+    installCommand: "brew install conftest || go install github.com/open-policy-agent/conftest@latest",
+    notes: "Apache-2.0 OPA policy tester for IaC; candidate adapter (Phase 2)."
+  },
+  {
+    id: "helm",
+    name: "helm",
+    binary: "helm",
+    repo: "helm/helm",
+    license: "Apache-2.0",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "Helm chart linting for Kubernetes IaC depth",
+    outputFlags: "lint --strict",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: false,
+    installCommand: "brew install helm || go install github.com/helm/helm/cmd/helm@latest",
+    notes: "Apache-2.0 Helm CLI for Kubernetes chart linting; candidate adapter (Phase 2)."
+  },
+  {
+    id: "knip",
+    name: "knip",
+    binary: "knip",
+    repo: "webpro/knip",
+    license: "MIT",
+    licenseTier: "permissive",
+    saasAllowed: true,
+    domain: "JS/TS unused exports, dependencies & files detection",
+    outputFlags: "--format json",
+    executionClass: "static-read",
+    supportsDiff: false,
+    implemented: true,
+    npxCommand: "npx --yes knip@5.9.1",
+    installCommand: "npm i -D knip",
+    notes: "MIT JS/TS unused-code detector; complements ai-shipcheck reliability findings."
   }
 ];
 function deriveLicenseCategory(tier) {
@@ -3710,7 +3895,7 @@ async function runStandardAdapter(opts) {
       buildMissingReason(adapter, allowFallback, `${adapter.name} binary not found.`)
     );
   }
-  const commandArgs = args(resolved.command);
+  const commandArgs = [...resolved.prefixArgs ?? [], ...args(resolved.command)];
   const res = await execBinary(resolved.command, commandArgs, graph.rootDir, getTimeout2(adapter, config));
   let findings = [];
   let parsedOk = false;
@@ -6327,6 +6512,389 @@ ${res.stderr}`);
           findingsCount: findings.length
         }
       };
+    }
+  },
+  {
+    id: "eslint",
+    name: "ESLint",
+    binary: "eslint",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: true,
+    defaultTimeoutMs: 6e4,
+    category: "Reliability & Tests",
+    emitsCategories: ["Reliability & Tests", "Security & Secrets"],
+    installHint: "Install eslint (`npm i -D eslint`) or run via `npx --yes eslint@9.9.1`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("eslint");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--format", "json", "."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.filePath ?? file.file ?? ".";
+                for (const problem of file.messages ?? []) {
+                  findings.push({
+                    id: `ESLINT-${problem.ruleId}-${fpath}:${problem.line}`,
+                    ruleId: `eslint:${problem.ruleId ?? "unknown"}`,
+                    title: `ESLint ${problem.ruleId}: ${problem.message}`,
+                    description: problem.message,
+                    category: problem.severity === 2 ? "Security & Secrets" : "Reliability & Tests",
+                    severity: problem.severity === 2 ? "high" : "medium",
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.line) || 1,
+                    findingClass: `eslint-${problem.ruleId ?? "unknown"}`,
+                    dedupKey: "",
+                    detectedBy: ["eslint"],
+                    remediation: `Fix ESLint ${problem.ruleId} in ${fpath}.`
+                  });
+                }
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Reliability & Tests", "Security & Secrets"]
+      });
+    }
+  },
+  {
+    id: "cspell",
+    name: "cspell",
+    binary: "cspell",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: false,
+    defaultTimeoutMs: 6e4,
+    category: "Operations & Distribution",
+    emitsCategories: ["Operations & Distribution"],
+    installHint: "Install cspell (`npm i -D cspell`) or run via `npx --yes cspell@8.15.2`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(md|txt|json|yaml|yml|ts|tsx|js|jsx|py|go|rs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("cspell");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--format", "json", "--no-progress", "."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const files = parsed.files ?? parsed;
+              const fileList = Array.isArray(files) ? files : Object.values(files);
+              for (const file of fileList) {
+                const fpath = file.file ?? file.path ?? ".";
+                for (const issue of file.textIssues ?? file.issues ?? []) {
+                  findings.push({
+                    id: `CSPELL-${issue.word}-${fpath}:${issue.line}`,
+                    ruleId: "cspell:misspelling",
+                    title: `cspell: unknown word "${issue.word}"`,
+                    description: `Unknown word: ${issue.word}`,
+                    category: "Operations & Distribution",
+                    severity: "low",
+                    confidence: 0.85,
+                    path: fpath,
+                    line: Number(issue.line) || 1,
+                    findingClass: "cspell-misspelling",
+                    dedupKey: "",
+                    detectedBy: ["cspell"],
+                    remediation: `Add "${issue.word}" to cspell dictionary or correct spelling.`
+                  });
+                }
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Operations & Distribution"]
+      });
+    }
+  },
+  {
+    id: "markdownlint-cli2",
+    name: "markdownlint-cli2",
+    binary: "markdownlint-cli2",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: true,
+    defaultTimeoutMs: 3e4,
+    category: "Operations & Distribution",
+    emitsCategories: ["Operations & Distribution"],
+    installHint: "Install markdownlint-cli2 (`npm i -D markdownlint-cli2`) or run via `npx --yes markdownlint-cli2@0.14.0`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith(".md")),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("markdownlint-cli2");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--format", "json", "."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.fileName ?? file.file ?? ".";
+                for (const problem of file.problems ?? []) {
+                  findings.push({
+                    id: `MARKDOWNLINT-${problem.ruleNames?.join(",") ?? "unknown"}-${fpath}:${problem.lineNumber}`,
+                    ruleId: `markdownlint:${problem.ruleNames?.[0] ?? "unknown"}`,
+                    title: `markdownlint: ${problem.ruleNames?.join(", ") ?? "unknown"}`,
+                    description: problem.problem ?? "Markdown lint issue",
+                    category: "Operations & Distribution",
+                    severity: "low",
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.lineNumber) || 1,
+                    findingClass: `markdownlint-${problem.ruleNames?.[0] ?? "unknown"}`,
+                    dedupKey: "",
+                    detectedBy: ["markdownlint-cli2"],
+                    remediation: `Fix markdownlint issue in ${fpath}.`
+                  });
+                }
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Operations & Distribution"]
+      });
+    }
+  },
+  {
+    id: "knip",
+    name: "knip",
+    binary: "knip",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: false,
+    defaultTimeoutMs: 6e4,
+    category: "Reliability & Tests",
+    emitsCategories: ["Reliability & Tests"],
+    installHint: "Install knip (`npm i -D knip`) or run via `npx --yes knip@5.9.1`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => /package\.json$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("knip");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--format", "json"],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const deps = parsed.dependencies ?? parsed.unusedDependencies ?? [];
+              for (const dep of deps) {
+                findings.push({
+                  id: `KNIP-${dep.name ?? dep}-package.json:1`,
+                  ruleId: "knip:unused-dependency",
+                  title: `knip: unused dependency "${dep.name ?? dep}"`,
+                  description: `Unused dependency: ${dep.name ?? dep}`,
+                  category: "Reliability & Tests",
+                  severity: "low",
+                  confidence: 0.8,
+                  path: "package.json",
+                  line: 1,
+                  findingClass: "knip-unused-dependency",
+                  dedupKey: "",
+                  detectedBy: ["knip"],
+                  remediation: `Remove unused dependency "${dep.name ?? dep}".`
+                });
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Reliability & Tests"]
+      });
+    }
+  },
+  {
+    id: "mypy",
+    name: "mypy",
+    binary: "mypy",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: true,
+    defaultTimeoutMs: 12e4,
+    category: "Reliability & Tests",
+    emitsCategories: ["Reliability & Tests"],
+    installHint: "Install mypy (`uv tool install mypy || pip install mypy`) or run via `uvx mypy@1.11.2`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith(".py")),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("mypy");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--json", "."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `MYPY-${item.code}-${item.file}:${item.line}`,
+                  ruleId: `mypy:${item.code}`,
+                  title: `mypy ${item.code}: ${item.message}`,
+                  description: item.message,
+                  category: "Reliability & Tests",
+                  severity: item.severity === "error" ? "high" : "medium",
+                  confidence: 0.9,
+                  path: item.file ?? ".",
+                  line: Number(item.line) || 1,
+                  findingClass: `mypy-${item.code}`,
+                  dedupKey: "",
+                  detectedBy: ["mypy"],
+                  remediation: `Fix mypy ${item.code} in ${item.file}.`
+                });
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Reliability & Tests"]
+      });
+    }
+  },
+  {
+    id: "deptry",
+    name: "deptry",
+    binary: "deptry",
+    license: "MIT",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: false,
+    defaultTimeoutMs: 6e4,
+    category: "Reliability & Tests",
+    emitsCategories: ["Reliability & Tests"],
+    installHint: "Install deptry (`uv tool install deptry || pip install deptry`) or run via `uvx deptry@0.12.0`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => /(pyproject\.toml|setup\.py|requirements\.txt)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("deptry");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["--output-format", "json", "."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const issue of parsed) {
+                findings.push({
+                  id: `DEPTRY-${issue.code}-pyproject.toml:1`,
+                  ruleId: `deptry:${issue.code}`,
+                  title: `deptry ${issue.code}: ${issue.message}`,
+                  description: issue.message,
+                  category: "Reliability & Tests",
+                  severity: "medium",
+                  confidence: 0.85,
+                  path: issue.file ?? "pyproject.toml",
+                  line: Number(issue.line) || 1,
+                  findingClass: `deptry-${issue.code}`,
+                  dedupKey: "",
+                  detectedBy: ["deptry"],
+                  remediation: `Fix deptry ${issue.code} dependency issue.`
+                });
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Reliability & Tests"]
+      });
+    }
+  },
+  {
+    id: "staticcheck",
+    name: "staticcheck",
+    binary: "staticcheck",
+    license: "BSD-3-Clause",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: true,
+    defaultTimeoutMs: 12e4,
+    category: "Reliability & Tests",
+    emitsCategories: ["Reliability & Tests"],
+    installHint: "Install staticcheck (`go install honnef.co/go/tools/cmd/staticcheck@latest`) or run via `go run honnef.co/go/tools/cmd/staticcheck@v0.4.8`.",
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith(".go")),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("staticcheck");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["-f", "json", "./..."],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `STATICCHECK-${item.id}-${item.pos?.filename ?? "go.mod"}:${item.pos?.line ?? 1}`,
+                  ruleId: `staticcheck:${item.id}`,
+                  title: `staticcheck ${item.id}: ${item.msg}`,
+                  description: item.msg,
+                  category: "Reliability & Tests",
+                  severity: "medium",
+                  confidence: 0.9,
+                  path: item.pos?.filename ?? "go.mod",
+                  line: Number(item.pos?.line) || 1,
+                  findingClass: `staticcheck-${item.id}`,
+                  dedupKey: "",
+                  detectedBy: ["staticcheck"],
+                  remediation: `Fix staticcheck ${item.id} in ${item.pos?.filename}.`
+                });
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Reliability & Tests"]
+      });
     }
   },
   ...TIER2_EXTRA_ADAPTERS

@@ -69,7 +69,7 @@ export async function runStandardAdapter(
     );
   }
 
-  const commandArgs = args(resolved.command);
+  const commandArgs = [...(resolved.prefixArgs ?? []), ...args(resolved.command)];
   const res = await execBinary(resolved.command, commandArgs, graph.rootDir, getTimeout(adapter, config));
 
   let findings: Finding[] = [];

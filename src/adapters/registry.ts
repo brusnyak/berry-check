@@ -3197,6 +3197,396 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       };
     },
   },
+  {
+    id: 'eslint',
+    name: 'ESLint',
+    binary: 'eslint',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests', 'Security & Secrets'],
+    installHint: 'Install eslint (`npm i -D eslint`) or run via `npx --yes eslint@9.9.1`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('eslint');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.filePath ?? file.file ?? '.';
+                for (const problem of file.messages ?? []) {
+                  findings.push({
+                    id: `ESLINT-${problem.ruleId}-${fpath}:${problem.line}`,
+                    ruleId: `eslint:${problem.ruleId ?? 'unknown'}`,
+                    title: `ESLint ${problem.ruleId}: ${problem.message}`,
+                    description: problem.message,
+                    category: problem.severity === 2 ? 'Security & Secrets' : 'Reliability & Tests',
+                    severity: problem.severity === 2 ? 'high' : 'medium',
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.line) || 1,
+                    findingClass: `eslint-${problem.ruleId ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['eslint'],
+                    remediation: `Fix ESLint ${problem.ruleId} in ${fpath}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests', 'Security & Secrets'],
+      });
+    },
+  },
+  {
+    id: 'cspell',
+    name: 'cspell',
+    binary: 'cspell',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Operations & Distribution',
+    emitsCategories: ['Operations & Distribution'],
+    installHint: 'Install cspell (`npm i -D cspell`) or run via `npx --yes cspell@8.15.2`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(md|txt|json|yaml|yml|ts|tsx|js|jsx|py|go|rs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('cspell');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '--no-progress', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const files = parsed.files ?? parsed;
+              const fileList = Array.isArray(files) ? files : Object.values(files);
+              for (const file of fileList) {
+                const fpath = file.file ?? file.path ?? '.';
+                for (const issue of file.textIssues ?? file.issues ?? []) {
+                  findings.push({
+                    id: `CSPELL-${issue.word}-${fpath}:${issue.line}`,
+                    ruleId: 'cspell:misspelling',
+                    title: `cspell: unknown word "${issue.word}"`,
+                    description: `Unknown word: ${issue.word}`,
+                    category: 'Operations & Distribution',
+                    severity: 'low',
+                    confidence: 0.85,
+                    path: fpath,
+                    line: Number(issue.line) || 1,
+                    findingClass: 'cspell-misspelling',
+                    dedupKey: '',
+                    detectedBy: ['cspell'],
+                    remediation: `Add "${issue.word}" to cspell dictionary or correct spelling.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Operations & Distribution'],
+      });
+    },
+  },
+  {
+    id: 'markdownlint-cli2',
+    name: 'markdownlint-cli2',
+    binary: 'markdownlint-cli2',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 30000,
+    category: 'Operations & Distribution',
+    emitsCategories: ['Operations & Distribution'],
+    installHint: 'Install markdownlint-cli2 (`npm i -D markdownlint-cli2`) or run via `npx --yes markdownlint-cli2@0.14.0`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.md')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('markdownlint-cli2');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.fileName ?? file.file ?? '.';
+                for (const problem of file.problems ?? []) {
+                  findings.push({
+                    id: `MARKDOWNLINT-${problem.ruleNames?.join(',') ?? 'unknown'}-${fpath}:${problem.lineNumber}`,
+                    ruleId: `markdownlint:${problem.ruleNames?.[0] ?? 'unknown'}`,
+                    title: `markdownlint: ${problem.ruleNames?.join(', ') ?? 'unknown'}`,
+                    description: problem.problem ?? 'Markdown lint issue',
+                    category: 'Operations & Distribution',
+                    severity: 'low',
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.lineNumber) || 1,
+                    findingClass: `markdownlint-${problem.ruleNames?.[0] ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['markdownlint-cli2'],
+                    remediation: `Fix markdownlint issue in ${fpath}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Operations & Distribution'],
+      });
+    },
+  },
+  {
+    id: 'knip',
+    name: 'knip',
+    binary: 'knip',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install knip (`npm i -D knip`) or run via `npx --yes knip@5.9.1`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /package\.json$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('knip');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const deps = parsed.dependencies ?? parsed.unusedDependencies ?? [];
+              for (const dep of deps) {
+                findings.push({
+                  id: `KNIP-${dep.name ?? dep}-package.json:1`,
+                  ruleId: 'knip:unused-dependency',
+                  title: `knip: unused dependency "${dep.name ?? dep}"`,
+                  description: `Unused dependency: ${dep.name ?? dep}`,
+                  category: 'Reliability & Tests',
+                  severity: 'low',
+                  confidence: 0.8,
+                  path: 'package.json',
+                  line: 1,
+                  findingClass: 'knip-unused-dependency',
+                  dedupKey: '',
+                  detectedBy: ['knip'],
+                  remediation: `Remove unused dependency "${dep.name ?? dep}".`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'mypy',
+    name: 'mypy',
+    binary: 'mypy',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 120000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install mypy (`uv tool install mypy || pip install mypy`) or run via `uvx mypy@1.11.2`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.py')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('mypy');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `MYPY-${item.code}-${item.file}:${item.line}`,
+                  ruleId: `mypy:${item.code}`,
+                  title: `mypy ${item.code}: ${item.message}`,
+                  description: item.message,
+                  category: 'Reliability & Tests',
+                  severity: item.severity === 'error' ? 'high' : 'medium',
+                  confidence: 0.9,
+                  path: item.file ?? '.',
+                  line: Number(item.line) || 1,
+                  findingClass: `mypy-${item.code}`,
+                  dedupKey: '',
+                  detectedBy: ['mypy'],
+                  remediation: `Fix mypy ${item.code} in ${item.file}.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'deptry',
+    name: 'deptry',
+    binary: 'deptry',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install deptry (`uv tool install deptry || pip install deptry`) or run via `uvx deptry@0.12.0`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /(pyproject\.toml|setup\.py|requirements\.txt)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('deptry');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--output-format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const issue of parsed) {
+                findings.push({
+                  id: `DEPTRY-${issue.code}-pyproject.toml:1`,
+                  ruleId: `deptry:${issue.code}`,
+                  title: `deptry ${issue.code}: ${issue.message}`,
+                  description: issue.message,
+                  category: 'Reliability & Tests',
+                  severity: 'medium',
+                  confidence: 0.85,
+                  path: issue.file ?? 'pyproject.toml',
+                  line: Number(issue.line) || 1,
+                  findingClass: `deptry-${issue.code}`,
+                  dedupKey: '',
+                  detectedBy: ['deptry'],
+                  remediation: `Fix deptry ${issue.code} dependency issue.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'staticcheck',
+    name: 'staticcheck',
+    binary: 'staticcheck',
+    license: 'BSD-3-Clause',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 120000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install staticcheck (`go install honnef.co/go/tools/cmd/staticcheck@latest`) or run via `go run honnef.co/go/tools/cmd/staticcheck@v0.4.8`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.go')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('staticcheck');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['-f', 'json', './...'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `STATICCHECK-${item.id}-${item.pos?.filename ?? 'go.mod'}:${item.pos?.line ?? 1}`,
+                  ruleId: `staticcheck:${item.id}`,
+                  title: `staticcheck ${item.id}: ${item.msg}`,
+                  description: item.msg,
+                  category: 'Reliability & Tests',
+                  severity: 'medium',
+                  confidence: 0.9,
+                  path: item.pos?.filename ?? 'go.mod',
+                  line: Number(item.pos?.line) || 1,
+                  findingClass: `staticcheck-${item.id}`,
+                  dedupKey: '',
+                  detectedBy: ['staticcheck'],
+                  remediation: `Fix staticcheck ${item.id} in ${item.pos?.filename}.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
   ...TIER2_EXTRA_ADAPTERS,
 ];
 
