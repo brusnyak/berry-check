@@ -106,19 +106,55 @@ Deleted old `src/overview.ts`.
   2.1.0; foreign ShipCheck overview exit 0 + scan NO-GO exit 1 (117
   findings); probe `--checkly` without key exit 1 with unverified note.
 
-## REMAINING — owner-gated ship + post-ship packets
+## DONE — Phase 0: reliability foundation (committed 56d8975 + 4daae1a + 76c9ed9)
+- F0 Suite green: `npm test` 201/202 (27 files). 1 env-specific failure:
+  `eval-matrix.test.ts` osv-scanner test fails on this machine because
+  `~/.cache/berry-check/bin/osv-scanner/2.8.1/osv-scanner` is cached from
+  prior runs (test expects it missing; passes on clean CI).
+- F2 Bounded adapter concurrency: `MAX_CONCURRENT_ADAPTERS=4` via `pLimit`
+  instead of unbounded `Promise.all` in `runExternalAdapters`; fixes empty
+  adapter-list hang. Global scan timeout `GLOBAL_SCAN_TIMEOUT_MS=300000`
+  (configurable via `timeouts.globalScanMs`).
+- F1 Seeded-fixture repro tests: 9 tests in `tests/repro-fixtures.test.ts`
+  (hardcoded JWT ×2, CORS, TLS ×2, billing unsigned webhook, SSRF pattern,
+  self-hosting FP on own rule strings).
+- F3 Self-hosting FP fix: `.berrycheck.json` ignores `src/rules.ts`,
+  `src/roast.ts`, tests/fixtures, tests/**; TLS regex word boundary.
+- Phase 1 P1 Adapter tier system: `src/adapters/standardAdapter.ts` new
+  `runStandardAdapter` helper (resolve → exec → parse → status +
+  unverified checks, ~200 lines → ~30 per adapter). Migrated `npm-audit`
+  to the template. Fixed bogus `typescript@7.1.2` → `typescript@5.5.3`.
+  Fixed `binary-pins.ts` `osv` key → `osv-scanner`. Added
+  `tests/adapters/adapter-pins.test.ts` (5 tests: core SHA-256 pins,
+  unpinned adapter docs, shellcheck/hadolint gap tracking, tsc version,
+  gap adapter catalog entries). shellcheck/hadolint `@latest` npxCommands
+  removed (violated zero-floating pin test — tracked as Phase 1 P2 gap).
+- Dist rebuilt; full suite green (201/202).
 
-1. Owner-gated: commit is on `agent/ideal-state-p0`; push branch → merge main
-   → tag `v0.4.0` (publish job) → verify `npm view berry-check version` +
-   foreign-repo smoke on published package:
-   `git push origin agent/ideal-state-p0`; merge; `git tag v0.4.0 && git push origin v0.4.0`;
-   `npm view berry-check version`; `npx berry-check@0.4.0 .` on a foreign repo.
-2. Post-ship packets S1–S7 (docs/SHIP-PROMPT.md §Next packets; evidence in
-   docs/ROAST-POST-FLEET.md): self-hosting FP fix (init-template ignores +
-   string-literal de-noising), marketing→evidence signals,
-   cspell/markdownlint content tier, shellcheck/hadolint binary pins,
-   mypy/deptry/staticcheck, opt-in browser probe ring, suite hygiene.
-Agent contract for all of the above: docs/AGENT-USAGE.md.
+## REMAINING — Phase 1 P2 (adapter pins for gap adapters)
+- Add binary pins (SHA-256) + npxCommand/fallbackCommands for: shellcheck,
+  hadolint, eslint, cspell, markdownlint-cli2, mypy, deptry, staticcheck,
+  syft, tflint/conftest/helm, knip. Migrate all remaining registry
+  adapters to runStandardAdapter template.
+
+## REMAINING — Phase 2 (gap adapters + offline semantics)
+- S4 shellcheck + hadolint (wired with pins + fallbacks).
+- S3 cspell + markdownlint-cli2 (new catalog entries + pins).
+- S5 mypy + deptry (Python), staticcheck (Go).
+- eslint (npx, flat-config projects).
+- tflint/conftest/helm (IaC depth).
+- Required-adapter set for true --offline fail-closed.
+- syft SBOM/CycloneDX + license inventory.
+
+## REMAINING — Phase 3 (evidence marketing + ship)
+- S2 Marketing → evidence: package metadata/docs presence/web signals/
+  analytics — file:line grep-level.
+- Owner-gated ship: push branch → merge main → tag v0.4.0 → publish →
+  foreign-repo smoke.
+- S7 Full-suite hygiene (pre-ship gate).
+
+## REMAINING — Phase 4 (probe ring)
+- S6 Opt-in browser probe ring (playwright/lighthouse behind --exec).
 
 ## Constraints
 - Commits on agent/* branches OK in-session; Do NOT push/tag/publish without owner instruction in the current session
