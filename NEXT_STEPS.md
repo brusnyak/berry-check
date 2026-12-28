@@ -2,8 +2,11 @@
 
 > **RESUME (fresh session?):** run `sh scripts/fleet-status.sh`, then read
 > `docs/fleet/HANDOFF.md` (live state, wake playbooks, pitfalls) and
-> `docs/fleet/LEDGER.md`. In flight at handoff: P1 re-review (pkt1v,
-> NIM_3), P5 fix (pkt5, NIM_5). Landed: P2 1c76f2b, P4 90b6466, P3 e73cb4f.
+> `docs/fleet/LEDGER.md`. FLEET COMPLETE 2026-12-28: P1–P6 + final review
+> all landed/reviewed (branch agent/ideal-state-p0, not pushed); dist
+> rebuilt 3668c16; cleanup done, ticket T-20261228-05 done. Next actions
+> are owner decisions: push/tag/publish, optional notch bridge packet
+> (docs/NOTCH-RESEARCH.md).
 
 Branch `agent/ideal-state-p0` (NOT pushed, NOT committed since 4178de4). Working tree has uncommitted changes.
 
