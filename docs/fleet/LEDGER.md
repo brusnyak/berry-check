@@ -26,6 +26,7 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Ruling (2026-12-28 reboot incident): machine rebooted (uptime 8 min, load avg 24/45/25 on 8 cores) killing P1/P3/P5-verifier terminals simultaneously; P1 restart dispatch ctx_217f839b09aa abandoned in overload. Partial work preserved (pkt1 cli.ts+test, pkt3 formatters/types+test, pkt5v read-only clean). Load gate + enforced cleanup added to PI-FLEET. Relaunches HELD until 1-min load <16 and falling, then staggered one at a time. Cleanup applied: pkt2/pkt4/pkt4v worktrees+branches removed (landed as 1c76f2b/90b6466); remains = pkt1, pkt3, pkt5, pkt5v worktrees.
 
-## In flight
+- Ruling (enforcement): load/cleanup rules are code now — scripts/fleet-gate.sh (refuses: proven HOLD at uptime 9m, GO path tested), fleet-launch.sh (only launch path: gate → key lock → terminal), fleet-release.sh (refuses while key live). LiteLLM gateway DOWN at adoption time (load.py blind to direct-Pi); key collision via argv sha256 fingerprint + locks. Relaunches resume staggered under gate once uptime ≥15m.
+
 - P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5-verify pkt5v ctx_07b922f862bb (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.

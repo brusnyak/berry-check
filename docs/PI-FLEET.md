@@ -73,6 +73,25 @@ once and a relaunch landed in overload. Monitoring is a gate, not a vibe:
    resume brief naming its partial files (dispatch the brief as the
    first message; verify delivery with one worker-read).
 
+### Enforcement (scripts, not intentions)
+
+- `scripts/fleet-gate.sh [--key NIM_n]` — the checks above as code:
+  uptime ≥15m, 1-min load < 2×cores, live berry writers < 2, gateway
+  key health via `load.py --json` when up, key-collision fingerprint
+  (sha256 of candidate key vs every running pi argv `--api-key`; values
+  never printed), local lock check. Exit 1 = HOLD.
+- `scripts/fleet-launch.sh <packet> <NIM_n> <worktree> <title>` — the
+  ONLY sanctioned launch path: gate → atomic per-key lock in
+  `.fleet/locks/` → Orca terminal with the fnox command. Manual
+  `terminal create` launches bypass the gate and are a protocol defect.
+- `scripts/fleet-release.sh <NIM_n>` — refuses while that key is live in
+  any pi process; then trashes the lock. Lead releases at landing +
+  close-out cleanup.
+- Known blind spot (2026-12-28): LiteLLM gateway down ⇒ `load.py` sees
+  no direct-Pi calls; other sessions launching pi with env-injected keys
+  (not argv) are invisible to fingerprinting. Mitigated by locks +
+  writer counts, not eliminated — another reason for max 2 writers.
+
 ## Step 0 — lead only, before any worker
 
 1. Review + commit the current uncommitted base on `agent/ideal-state-p0`
