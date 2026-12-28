@@ -64,6 +64,7 @@ Deleted old `src/overview.ts`.
 - P5 launched: task_0f0172565bd0 dispatch ctx_9faabbc445d5 (pkt5, NIM_5).
 - Protocol upgraded (owner: use proven systems, not homemade): PI-FLEET now governs by Superpowers SDD + ECC continuous-agent-loop + Anthropic verification-subagent pattern — per-task blackbox reviewer (Spec+Quality verdicts), fix-loop cap, ledger (`docs/fleet/LEDGER.md`), ECC recovery. Standalone fleet-lead skill fork dropped (skill_mgr similarity gate vs orchestration). Cleanup rule (owner 2026-12-25) integrated into PI-FLEET: stop own workers/processes, one mktemp dir per packet, trash never rm -r, report removed/remains, ticket-log at close-out.
 - P4 blackbox re-verification: PASS/PASS (pkt4v ctx_3901908caee9) — adopted reviewer protocol proven; Minors parked in LEDGER. P1/P3/P5 in flight; each landing now gets a fresh-key verifier packet before merge.
+- INCIDENT 2026-12-28 ~13:20: machine rebooted (load 24/45 on 8 cores) — P1, P3, P5-verifier terminals all lost; partial work preserved in pkt1/pkt3 worktrees. PI-FLEET updated: launch load gate (uptime/load.py/agent-usage, 1-min load <2×cores, uptime >15min, max 2 writers, stagger) + enforced per-landing cleanup. Cleanup applied: pkt2/pkt4/pkt4v removed (landed). Relaunches held until load <16 falling, then P1 → P3 → pkt5v staggered with resume briefs.
 
 ## REMAINING
 

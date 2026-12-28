@@ -37,6 +37,41 @@ checked by the lead at landing and close-out:
    leftovers; `--apply` only for stale agent temp dirs), and log the
    change with `~/.claude/scripts/ticket log`. Every packet report
    lists what was removed and what remains.
+5. **Enforcement (added 2026-12-28 after P1/P3/verifier died with the
+   machine): a landing is not complete until cleanup ran.** Per packet,
+   after merge the lead immediately: confirms the worktree diff is fully
+   landed (`git cherry <lead> <branch>` shows `-`), then
+   `git worktree remove <path>` + `git branch -D <branch>`, trashes the
+   packet's temp files (specs, review packages) with
+   `~/.claude/scripts/trash`, and records removed/remains in the ledger.
+   Dead terminals from exited workers are closed, not left listed.
+   Unmerged worktrees (in-flight packets) are NEVER removed — partial
+   work lives there; name them as "remains" in every report until landed.
+
+## Load monitoring (launch gate — added 2026-12-28)
+
+Root cause of the 2026-12-28 triple worker loss: the machine rebooted
+(uptime minutes, load avg 24/45 on 8 cores); every terminal host died at
+once and a relaunch landed in overload. Monitoring is a gate, not a vibe:
+
+1. **Before every launch wave**, the lead checks and records in the ledger:
+   `uptime` (load avg vs `sysctl -n hw.ncpu`), `python3
+   ~/ai-context/litellm/load.py --minutes 10` (per-NIM-key calls/rpm/fail;
+   skip keys in cooldown), `~/ai-context/scripts/agent-usage` (before/after
+   totals), and live worker count (`worker-list`).
+2. **Hold conditions — do not launch/restart while any holds:** 1-min load
+   > 2× cores; machine uptime < 15 min (post-reboot settling); a key shows
+   rising fail rate in load.py; more than **2 writers** already live.
+   Stagger relaunches one worker at a time, strongest-idle key first.
+3. **While running:** one full build/test suite at a time lead-side;
+   workers' context % visible in worker-read — a worker passing ~30%
+   context gets a ledger checkpoint and a fresh-session handoff, not
+   more pasted history. Simultaneous exits = suspect host (reboot/OOM)
+   first: `uptime` + `orca status` before blaming workers.
+4. **Recovery (ECC):** freeze launches, preserve partial worktrees
+   untouched, relaunch each fallen worker in its own worktree with a
+   resume brief naming its partial files (dispatch the brief as the
+   first message; verify delivery with one worker-read).
 
 ## Step 0 — lead only, before any worker
 
