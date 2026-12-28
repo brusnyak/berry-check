@@ -32,6 +32,8 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Task P3: implemented (commit a61273a on brusnyak/pkt3, base 1c76f2b; lead gate re-run agent+config 3 passed, lint clean; predecessor dist/ excluded) — blackbox verification pkt3v ctx_19e96961b363 (NIM_6 lock) dispatched; landing blocked on verdict. NIM_3 released after closing settled P3 terminal (release correctly refused while pi live).
 
+- Task P1: implemented (commit 9615943 on brusnyak/pkt1, base e06c6e4; lead gate re-run cli-routing 33 passed, lint clean; dist not rebuilt by worker) — blackbox verification pkt1v ctx_f794db3875d6 (NIM_3 lock) dispatched; landing blocked on verdict. NIM_1 released (settled terminal closed first).
+
 ## In flight
-- P1 pkt1 ctx_f4f3aa8c6f83 (NIM_1) · P3-verify pkt3v ctx_19e96961b363 (NIM_6) · P5-verifier relaunches when slot frees
+- P3-verify pkt3v ctx_19e96961b363 (NIM_6) · P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verifier relaunches when slot frees
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
