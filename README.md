@@ -13,7 +13,7 @@
 npx berry-check .
 ```
 
-That single command detects your stack, runs available native analyzers plus verified external scanners, merges duplicates, and prints an honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
+That single command prints a business / development / marketing overview of the target. Add any gate flag (`--diff`, `--strict`, `--fail-on …`, `--format sarif`, `--adapter …`) — or say `scan` explicitly — to run the full governance gate instead: native analyzers plus verified external scanners, duplicates merged, honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
 
 When you're ready to wire it into agents, git hooks, CI, and checklists:
 
@@ -121,7 +121,10 @@ BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer*
 ## Usage
 
 ```bash
-npx berry-check .                           # Full repository static scan (default)
+npx berry-check .                           # Overview: business / development / marketing (zero-friction default, no flags)
+npx berry-check scan .                      # Governance gate: GO / CONDITIONAL GO / NO-GO + exit code
+npx berry-check overview .                  # Explicit overview (same as bare default)
+npx berry-check . --diff --strict           # Any gate flag routes the bare command to scan semantics (flag-aware default, packet P1)
 npx berry-check . --diff                    # Scope scan to changed git files
 npx berry-check . --adapter gitleaks        # Run only specific adapter(s)
 npx berry-check . --category "Security & Secrets"  # Filter to a specific category

@@ -15,6 +15,7 @@ import { analyzeMcpSurface } from '../src/analyzers/mcp.ts';
 import { TIER2_EXTRA_ADAPTERS } from '../src/adapters/tier2Extras.ts';
 import { runExternalAdapters } from '../src/adapters/registry.ts';
 import { formatAgentReport } from '../src/reporters.ts';
+import { generateOverview, formatOverviewText, formatOverviewJson, formatOverviewAgent } from '../src/overview';
 import type { CliOptions, Finding, ScanReport } from '../src/types.ts';
 
 vi.mock('../src/adapters/bin-cache', () => ({
@@ -341,5 +342,63 @@ describe('P0 ideal-state regressions', () => {
     const graph = await buildCapabilityGraph(dir, 'full', DEFAULT_CONFIG);
     expect(graph.surfaces.mcp.active).toBe(true);
     expect(graph.surfaces.authDb.active).toBe(true);
+  });
+
+  it('overview produces business, development and marketing sections', async () => {
+    const dir = makeProject({
+      'package.json': JSON.stringify({
+        name: 'demo-app',
+        version: '1.0.0',
+        license: 'MIT',
+        bin: { 'demo-app': './cli.js' },
+        scripts: { build: 'tsc' },
+        dependencies: { stripe: '^14.0.0' },
+      }),
+      'README.md': '# Demo\n',
+      'src/app.ts': 'export const x = 1;\n',
+    });
+    const report = await generateOverview({
+      command: 'overview',
+      targetDir: dir,
+      scope: 'full',
+      failOn: 'high',
+      format: 'pretty',
+      strict: false,
+      exec: false,
+      allowNpx: false,
+      ossOnly: false,
+      auditPack: false,
+      auditPackDir: '.berrycheck',
+      aiReview: false,
+      quiet: true,
+      offline: true,
+      noDownload: true,
+    });
+
+    // Business section
+    expect(report.business.summary).toBeDefined();
+    expect(Array.isArray(report.business.surfaces)).toBe(true);
+    expect(Array.isArray(report.business.monetization)).toBe(true);
+    expect(['low', 'medium', 'high']).toContain(report.business.revenueExposure);
+
+    // Development section
+    expect(Array.isArray(report.development.languages)).toBe(true);
+    expect(typeof report.development.ci.hasCI).toBe('boolean');
+    expect(typeof report.development.codeQuality.tsconfig).toBe('boolean');
+
+    // Marketing section
+    expect(['developer-tool', 'end-user-app', 'infrastructure', 'library', 'unknown']).toContain(report.marketing.positioning);
+    expect(typeof report.marketing.cliPackage).toBe('boolean');
+    expect(typeof report.marketing.readme).toBe('boolean');
+
+    // Overall
+    expect(typeof report.overall.oneLiner).toBe('string');
+    expect(Array.isArray(report.overall.strengths)).toBe(true);
+    expect(Array.isArray(report.overall.recommendations)).toBe(true);
+
+    // Formats render without throwing
+    expect(typeof formatOverviewText(report)).toBe('string');
+    expect(typeof formatOverviewJson(report)).toBe('string');
+    expect(typeof formatOverviewAgent(report)).toBe('string');
   });
 });

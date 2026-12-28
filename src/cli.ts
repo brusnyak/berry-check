@@ -34,6 +34,7 @@ import {
 import { refreshPins } from './adapters/pin-refresh.ts';
 import { runProbe } from './probe.ts';
 import { generateFixPlan, formatFixPlanText } from './fixplan.ts';
+import { generateOverview, formatOverviewText, formatOverviewJson, formatOverviewAgent } from './overview';
 import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.ts';
 
 dotenv.config({ quiet: true });
@@ -49,6 +50,7 @@ Usage:
   npx berry-check roast <spec.md> [path] [--repro] [--oss-only] [--format json|pretty|agent]
   npx berry-check mcp [path]
   npx berry-check probe <url> [--checkly] [--format json|pretty]
+  npx berry-check overview <path> [--format json|pretty|agent]
   npx berry-check explain <rule-id>
   npx berry-check rules [--format json|pretty]
   npx berry-check adapters [--oss-only] [--format json|pretty]
@@ -94,7 +96,7 @@ Exit Codes:
 
 export function parseArgs(argv: string[]): CliOptions {
   const args = [...argv];
-  let command: CliOptions['command'] = 'scan';
+  let command: CliOptions['command'] = 'overview';
   let targetDir = '.';
   let explainRuleId: string | undefined;
   let planSpecPath: string | undefined;
@@ -125,6 +127,7 @@ export function parseArgs(argv: string[]): CliOptions {
   let probeUrl: string | undefined;
   let checkly = false;
   let fixPlan = false;
+  let overview: string | undefined;
   const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
@@ -162,6 +165,7 @@ export function parseArgs(argv: string[]): CliOptions {
     probeUrl,
     checkly,
     fixPlan,
+    overview,
     adapters,
     categories,
   });
@@ -187,7 +191,8 @@ export function parseArgs(argv: string[]): CliOptions {
     args[0] === 'plan' ||
     args[0] === 'roast' ||
     args[0] === 'mcp' ||
-    args[0] === 'probe'
+    args[0] === 'probe' ||
+    args[0] === 'overview'
   ) {
     command = args[0];
     idx = 1;
@@ -215,6 +220,11 @@ export function parseArgs(argv: string[]): CliOptions {
     }
     probeUrl = args[idx];
     idx++;
+  } else if (command === 'overview') {
+    if (args[idx] && !args[idx].startsWith('-')) {
+      targetDir = args[idx];
+      idx++;
+    }
   } else if (command === 'check-files') {
     while (args[idx] && !args[idx].startsWith('-')) {
       checkFiles.push(args[idx]);
@@ -476,6 +486,20 @@ async function main(): Promise<void> {
     if (options.command === 'probe') {
       const report = runProbe(options);
       process.exit(report.exitCode);
+    }
+
+    if (options.command === 'overview') {
+      const report = await generateOverview(options);
+      if (!options.quiet) {
+        if (options.format === 'json') {
+          console.log(formatOverviewJson(report));
+        } else if (options.format === 'agent') {
+          console.log(formatOverviewAgent(report));
+        } else {
+          console.log(formatOverviewText(report));
+        }
+      }
+      process.exit(0);
     }
 
     const report =

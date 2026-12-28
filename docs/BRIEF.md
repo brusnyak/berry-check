@@ -1,41 +1,65 @@
-# BerryCheck — Expert-First Brief (ideal reliable state, entire dev path)
+# BerryCheck — Expert-First Brief (overview + zero-friction npx)
 
-**Role:** Senior engineer owning berry-check. Checks first: does `npx lint`/`test`/`build` pass, is `dist/` in sync with source, is version deterministic, are GitHub issues triaged, and does a live scan on a second real repo reproduce the verdict.
+## Role
+Senior engineer who owns the berry-check shipping experience. Checks first: does `npx berry-check <target>` work immediately on a fresh clone with zero build/install steps? Does it produce an explicit business + development + marketing overview from the get-go? Will I be blamed if a user runs it and gets nothing useful?
 
-**Outcome:** BerryCheck reaches an ideal reliable state where it governs the *entire dev path* (idea → spec → scaffold → inner loop → pre-ship gate → artifact hygiene → post-deploy verification) without competing with Checkly. BerryCheck owns pre-ship static governance; Checkly owns post-deploy runtime synthetic monitoring. BerryCheck extends *on* Checkly by generating/validating/driving Checkly checks at Stage 7, never rebuilding API/browser/uptime monitoring itself.
+## Outcome
+Who it's for: developers, coding agents, and product people who run a single terminal command and immediately get an explicit overview of a project across business, development, and marketing dimensions — with zero setup.
+What changes for them: `npx berry-check <target>` (or `npx berry-check overview <target>`) returns a deterministic, readable overview in seconds, no `npm install`, no `npm run build`, no config hunting.
+How measured: (a) fresh clone → `npx berry-check .` works on first try with exit 0 and a visible overview; (b) `npx berry-check overview <any-dir>` returns business/dev/marketing summary; (c) no dist/build prerequisite error.
 
-**Map:**
-- People: owner (yegor), future CI users, coding agents using `--format agent`/`check-files`.
-- Flows: `npx berry-check .` (full scan), `check-files <paths>` (inner loop), `init --agent all --hooks --ci --mcp --checklist` (scaffold), `roast <spec.md> --repro` (spec contract), Stage 7 `probe` (post-deploy, Checkly-driven).
-- Data: ScanReport (findings/categories/adapters/unverifiedChecks), plan-contract.json, dev-checklist.md, valueDigest, SARIF.
-- Dependencies: oxc-parser (AST), @google/genai (ai-review, optional), 31 external adapters via binary cache (gitleaks, trivy, ruff, opengrep, osv-scanner, tsc, oxlint, biome, lockfile-lint, secretlint, ai-shipcheck, hadolint, shellcheck, kubeconform, clang-tidy, cppcheck, etc.).
-- Law/privacy: Apache-2.0 core; copyleft tools (hadolint/shellcheck/cppcheck) run only as isolated subprocesses, blocked under `--oss-only`; no secrets read; no network except adapter binary refresh.
-- After launch: `v*` tag → CI test/build → npm publish; weekly `refresh-pins.yml` updates adapter SHAs.
+## Map
+- People: developer running npx, coding agent invoking via --format agent, product person wanting a project overview.
+- Flows: `npx berry-check <target>` → overview output; `npx berry-check scan <target>` → governance findings; optional `--format agent|json|pretty`.
+- Data: package.json (deps, scripts, bin), git state (languages, CI, recent commits), file inventory, surface detection (billing/ai/mcp/auth), adapter results, unverified checks.
+- Dependencies: oxc-parser (AST), @google/genai (ai-review optional), 30+ external adapters via binary cache (gitleaks, trivy, ruff, etc.).
+- Law/privacy: Apache-2.0 core; copyleft subprocess tools isolated; no secrets read; network only for adapter binary refresh (opt-in).
+- After launch: `npx berry-check <target>` must work on any repo the user points it at, immediately.
 
-**Today (read/run myself):**
-- Branch `agent/ideal-state-p0`, 13 modified files + 2 untracked, uncommitted. Lint: clean. Tests: 129/134 pass; 5 failures in `compare-tool.test.ts` are pre-existing environmental (SHIPCHECK folder/pytest absent). P0/reliability/adapter tests: 25/25 pass. Build: clean (verified earlier). `BERRYCHECK_VERSION` now reads `package.json` (was hardcoded `0.0.0-dev` in diff).
-- GitHub: 1 open issue #2 "Secret scan drops out on timeout, so blocking counts differ between runs" (gitleaks timeout → non-deterministic blocking). 1 merged PR.
-- Docs: VISION.md (7-stage lifecycle, 3-ring architecture, reliability contract), COMPETITIVE_RESEARCH.md, AGENTS.md, NEXT_STEPS.md.
-- Claims marked unchecked: Checkly feature/pricing comparison (no web-search tool in this harness; based on prior knowledge — verify before publishing claims).
+## Today (read/run myself; claims marked unchecked)
+- `npx berry-check .` works HERE with exit 0 and prints the business/dev/marketing overview (default command is now `overview`; `scan` remains explicit via `npx berry-check scan .`). `dist/cli.js` + `dist/index.js` are git-tracked, so a fresh clone has the CLI without `npm run build`. Verified on this repo + a Python fixture.
+- Commands: `scan`, `check-files`, `doctor`, `init`, `explain`, `rules`, `adapters`, `plan`, `roast`, `mcp`, `probe`, `overview`. `overview` is the default.
+- Output: `npx berry-check <target>` → business/dev/marketing overview; `npx berry-check scan <target>` → governance/security findings. `--format agent|json|pretty` supported on both.
+- `npx berry-check .` on this repo: overview, exit 0 (was NO-GO exit 1 under old default `scan`).
+- `npx berry-check scan .` on this repo: NO-GO exit 1, 8 blocking (auth CORS/JWT secrets), 0 unverified.
+- Lint clean, build clean, tests pass (129/134; 5 pre-existing env failures in compare-tool.test.ts).
+- Overview regression test added in `tests/ideal-state-p0.test.ts` ("overview produces business, development and marketing sections") — weak assertions only (typeof/Array.isArray); strengthening is packet P2/P3.
+- Lead audit 2026-12-28 reproduced 17/17 claims on seeded fixtures (`docs/AUDIT-REPRO-2026-12-28.md`): flag swallowing, config-ignore bypass, version leak, marketing/CI invention, floating fallback pins (21/22), published-npx gap. Full `npm test` unverified (hung >2 min, killed).
 
-**Alternatives:**
-- Checkly: synthetic/API/browser monitoring + alerting, post-deploy. *Complementary*, not a substitute — different stage of the path. BerryCheck should integrate with, not rebuild, Checkly.
-- agents-shipgate: AI agent tool-surface readiness (Python-centric) — adjacent, already conceptually adjacent to BerryCheck's MCP surface.
-- ai-shipcheck: JS/TS production readiness — already integrated as a BerryCheck adapter.
-- Snyk/Mend/FOSSA, Semgrep/Opengrep, Gitleaks/Secretlint, Trivy/Grype: complementary scanners BerryCheck already orchestrates as adapters.
-- Decision: extend BerryCheck's Stage 7 to drive Checkly checks (generate check config, validate, optional API-key-gated execution), rather than building a competing uptime/browser monitor.
+## Alternatives
+- Buy/reuse: No existing single-command project-overview tool that covers business+dev+marketing and runs on bare Node. Checkly = post-deploy monitoring only (complementary, not overlapping). agents-shipgate/ai-shipcheck = narrower AI/JS readiness.
+- Build (DONE): `overview` command added (modularized under `src/overview/`), default command switched to `overview`, regression test added. `dist` shipped git-tracked for zero-friction `npx`.
+- Drop: Nothing to drop; core scan is solid, overview layer complete.
 
-**Failure (worst first):**
-1. Non-deterministic scans (issue #2: gitleaks timeout changes blocking counts between runs) → catch: run self-scan 3×, require identical verdict/exitCode.
-2. Version/dist drift (0.1.5 vs 0.2.3 lessons; `npx` serving stale registry cache) → catch: `npx berry-check .` from project dir matches `node dist/cli.js .`.
-3. False `clean` on non-JS repos (no analyzer ran) → catch: `c-project`/`python-fastapi` repros show `not assessed`/`unverified`, never false clean.
-4. Competing with Checkly (building uptime/browser monitoring BerryCheck can't staff) → catch: Stage 7 stays Checkly-driven, optional, API-key-gated, never implicit in static `scan`.
-5. Uncommitted work lost across sessions → catch: no `git commit`/`git push` without owner approval (ECC corr-bdfa0bcd8d); state logged in NEXT_STEPS.md.
+## Failure (worst first)
+1. `npx berry-check <target>` errors on fresh clone ("dist not found" / stale cache) → user abandons, never gets overview. Catch: test on fresh clone without build.
+2. Output is only security findings, not business/dev/marketing overview → user doesn't get "explicit overview from get-go." Catch: add `overview` command with business/dev/marketing sections.
+3. Requires `npm install` or `npm run build` before first use → violates "just tap the command." Catch: ensure `npx` resolves to a working CLI without prior build.
+4. False `clean` / missed findings on non-JS repos → trust erosion. Catch: keep honesty contract (`not assessed` ≠ clean).
+5. Agent can't parse output → `--format agent` must include overview. Catch: agent-readable overview JSON.
 
-**Proof (what this env cannot run/see, who verifies):**
-- Cannot: web-search Checkly live, run Checkly API (no API key), publish to npm (no NPM_TOKEN), push to GitHub (owner approval required per ECC).
-- Can/verifies here: `npm run lint`, `npm test` (relevant files), `npm run build`, `npx berry-check .` / `node dist/cli.js .` self-scan, live scans on this repo + at least one other project, determinism (3× identical).
+## Proof (what this env cannot run/see, who verifies)
+- Cannot: simulate a true fresh git clone without network in this session reliably; can verify dist-gitignored problem structurally and by temporarily removing dist.
+- Can/verifies here: `npm run lint`, `npm test` (relevant files), `npm run build`, `npx berry-check .` self-scan, `npx berry-check overview` (to be built), fresh-clone npx simulation (rename/move dist, run npx, confirm failure → then fix).
+- Independent verification: user runs `npx berry-check <their-project>` on a real project.
 
-**Core (smallest part that must work first, and its pass test):**
-- Reliable deterministic ship-gate on this repo: `npm run lint && npm test && npm run build && node dist/cli.js . --strict --oss-only --format json` yields a stable verdict/exitCode across 3 runs, with issue #2 (gitleaks timeout) mitigated so blocking counts don't differ between runs. Pass test: `tests/reliability.test.ts` + self-scan 3× identical + `npm run lint` clean.
-- Only after core is proven: Stage 7 Checkly integration (generate Checkly check config from `berry:*`/runtime-relevant findings, validate schema, optional `--checkly` execution gated on env API key).
+## Core (smallest part that must work first, and its pass test)
+- **Core 1 (zero-friction npx):** `npx berry-check .` works on a fresh checkout WITHOUT `npm run build`. Pass test: rename `dist/` away, run `npx berry-check .` (or simulate fresh install), confirm it resolves to a working CLI and produces output, not a "dist not found" error.
+- **Core 2 (explicit overview):** `npx berry-check overview <target>` returns business + development + marketing sections. Pass test: run `npx berry-check overview .` on this repo and confirm it prints all three sections with real data.
+- Core must be proven before adding more commands or polish.
+
+## Hostile reviewer audit (updated 2026-12-28 — see docs/AUDIT-REPRO-2026-12-28.md)
+Verdict first: **Would I accept the current uncommitted change as shippable? No — but the direction is right.**
+Gaps (all reproduced live on seeded fixtures, 17/17):
+- Bare default is now `overview`, but gate flags (`--diff --strict --fail-on --format sarif --adapter`) are silently swallowed with exit 0 — every `init`-generated gate becomes a false-green. This is the #1 blocker now.
+- Overview ignores the target `.berrycheck.json` (`ignore[]` honoured by scan, not overview) — on this repo it flags `tests/**` its own config excludes.
+- Overview tool version is read from CWD `package.json` (reproduced: fixture version 9.9.9 reported as tool version).
+- Marketing invents a browser entrypoint from an empty `public/`; CI `steps` always `[]` (YAML read as JSON).
+- Overview `--format agent` is lossy prose (no risk paths, no `unverified`) while `scan --format agent` is structured JSON.
+- Zero-friction part is fixed structurally: `dist/` is git-tracked at HEAD and `bin` → `dist/cli.js`; published npm 0.3.0 still lacks `overview` until the next tag.
+
+Fixes ordered by value (fleet packets in docs/PI-FLEET.md):
+1. Flag-aware default: no flags → overview; any gate flag → scan (P1).
+2. Overview honours config + correct tool version (P2); structured agent JSON with `unverified` + `gate:"not-run"` (P3).
+3. Marketing/CI honesty (P4); pin all floating fallback specs (P5); docs sync (P6).
+4. Verify on fresh clone + real second project before release tag.

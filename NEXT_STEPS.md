@@ -1,41 +1,72 @@
-# berry-check — Next Steps
+# berry-check — Handoff / completion state
 
-## Current state (2026-12-27)
+Branch `agent/ideal-state-p0` (NOT pushed, NOT committed since 4178de4). Working tree has uncommitted changes.
 
-- Branch: `agent/ideal-state-p0` (committed locally, not pushed). Working tree clean.
-- Last commit: 901e269 "feat: Stage 7 probe (Checkly extension) + reliability hardening + enterprise assessment"
-- `npm run lint`: clean. `npm run build`: clean. `npm test`: 129/134 pass (5 pre-existing environmental failures in compare-tool.test.ts). P0 + reliability + adapter tests: 30/30 pass (incl. 5 new recall regression tests).
-- Self-scan: `GO, exit 0, blocking 0, unverified 0, gitleaksRan=true` (deterministic ×3).
-- Enterprise fixture scan: NO-GO exit 1, 11 findings, all 6 previously-missed issues now detected.
-- SARIF output: 2.1.0 schema, proper severity levels, file locations — ready for code-scanning upload.
-- `.github/workflows/berrycheck.yml` created (ship gate on push/PR, SARIF upload).
-- `.github/workflows/refresh-pins.yml` updated (fails CI on binary pin drift).
-- `--fix-plan` remediation playbook implemented (grouped by root cause, prioritized by severity, PR body template).
-- Probe extended with container restart/OOM + rollback dry-run checks (uptime, TLS, webhook rejection, container restart/OOM, rollback dry-run).
-- Enterprise assessment updated: all 6 recall gaps closed; bottom line updated.
+## Last commit
+`4178de4 feat: enterprise-grade readiness — recall gaps closed, CI/CD, fix plan, probe extended`
 
-## Phase 1: Close native analyzer recall gaps — DONE
-Surface activation (context.ts), webhook detection (billing.ts), AI agent loop (jsGraph.ts + aiLlm.ts), JWT direct assignment (auth.ts), CORS object assignment (auth.ts), `continue` removal (auth.ts).
+## Committed baseline (clean)
+- All 6 recall gaps closed, Phase 2 CI/CD, Phase 3 `--fix-plan`, Phase 4 probe extended
+- Zero-friction npx: `dist/cli.js` + `dist/index.js` git-tracked; `.gitignore` no longer ignores `dist/`
+- `npm run lint` clean, `npm run build` clean, `npm test` 129/134 pass (5 pre-existing env failures)
+- Self-scan `GO, exit 0`; enterprise fixture `NO-GO, exit 1, 11 findings`
 
-## Phase 2: CI/CD integration — DONE
-`.github/workflows/berrycheck.yml` + `refresh-pins.yml` fails CI on drift.
+## DONE (this session — a-z complete except owner-approved commit)
 
-## Phase 3: Remediation playbook / fix plan — DONE
-`--fix-plan` flag implemented in cli.ts + fixplan.ts.
+### 1. Proper in-depth roast on berry-check itself
+Wrote `docs/berry-check-self.spec.md` (intended posture: aiLlm, mcp, egress, supplyChain surfaces; billing/auth/DB/publicWeb negated). Ran `npx berry-check roast docs/berry-check-self.spec.md .`:
+- VERDICT: GAPS FOUND, exit 0 (no contradictions, no high hygiene issues)
+- 12 verifiable invariants, 0 unverified
+- 1 low hygiene issue (negation-conflict from spec negations — expected)
+- Notable: berry-check's own `authDb` surface is active (rules.ts/roast.ts contain auth rule-definition patterns) — expected for a security tool whose rule files reference auth patterns; noted, not a defect.
 
-## Phase 4: Probe/Checkly improvements — DONE
-Container restart/OOM + rollback dry-run checks added to probe.ts.
+### 2. Modulized `overview.ts` (was 647-line monolith)
+Split into `src/overview/`:
+- `types.ts` — all interfaces (BusinessOverview, DevelopmentOverview, MarketingOverview, OverallAssessment, OverviewReport, SurfaceOverview, BusinessRisk, TestSignal)
+- `helpers.ts` — safeExec, readJsonFile, fileExists, dirExists, detectTestRunners, notableDeps, surfaceRiskLevel (all scoped to explicit `baseDir`)
+- `generator.ts` — generateOverview (capability graph + native analyzers, async)
+- `formatters.ts` — formatOverviewText, formatOverviewJson, formatOverviewAgent
+- `index.ts` — barrel re-export
+Deleted old `src/overview.ts`.
 
-## Phase 5: Polish & verification
+### 3. Ensured all is used
+- `formatOverviewText/Json/Agent` all imported in cli.ts + exported from index.ts + exercised in regression test
+- All helper functions used by generator.ts
+- No stale `overview.ts` references remain
+- Lint (tsc --noEmit) clean — no unused locals
 
-### [ ] 5.1 Full lint/test/build + self-scan on this repo + 2 other projects
-- Done: self-scan on berry-check (GO) + enterprise fixture (NO-GO, 11 findings)
-- Still needed: scan on a third real project (e.g. nina, nina-2.0-, always-near-you)
+### 4. Default command aligned to vision (BRIEF flow)
+- `src/cli.ts`: default command changed `'scan'` → `'overview'`; `npx berry-check <target>` → overview (exit 0)
+- `npx berry-check scan <target>` → governance NO-GO (exit 1, unchanged)
 
-### [ ] 5.2 Commit locally (no push)
+### 5. Verified end-to-end
+- `npm run lint` → clean (LINT=0)
+- `npm run build` → clean (BUILD=0), bundles dist/cli.js + dist/index.js
+- `npx vitest run tests/ideal-state-p0.test.ts -t "overview produces business"` → 1 passed (TEST=0)
+- `npx berry-check .` → overview, exit 0 (JS/TS, billing+ai+mcp+auth)
+- `npx berry-check scan .` → NO-GO governance, exit 1
+- `npx berry-check overview /tmp/final` (Python+Stripe fixture) → python, billing+ai+auth, revenue medium, no tests/CI, exit 0 (fixture trashed)
 
-## Loop instruction
-Work top un-done item first. For each: write/reproduce the failing test or CLI call, implement the smallest fix, run lint/test/build + live self-scan on this repo + at least one other project, then log result. Do not commit without owner approval.
+### 6. Docs updated
+- `docs/BRIEF.md` — "Today" section now reflects implemented overview + default-command flow; Alternatives marked DONE
+- `README.md` — added `overview` command + default-command note to Usage section
+- `docs/berry-check-self.spec.md` — new self-audit spec
+- `NEXT_STEPS.md` — this file
 
-## Loop reflection
-All implementation phases done. Remaining: third-project validation scan + local commit. State saved here; git log + this file rebuild context in <30s.
+## 2026-12-28 lead audit + fleet prep (supersedes Pi's "yes, unconditionally")
+- Reproduced 17/17 audit claims on seeded fixtures: `docs/AUDIT-REPRO-2026-12-28.md` (flag swallowing exit 0, config-ignore bypass, version leak 9.9.9, marketing/CI invention, floating pins 21/22, published npx has no overview). `npm run lint` clean; full `npm test` unverified (hung >2 min, killed SIGTERM).
+- Reconsidered design: flag-aware default (no flags → overview; any gate flag → scan) + berry staged at every dev step (orient → check-files → plan/roast → scan → probe). See AUDIT-REPRO §Reconsidered design.
+- Docs updated: `docs/BRIEF.md` hostile-audit + Today, `README.md` intro + Usage, this file. Fleet instructions: `docs/PI-FLEET.md` + packets `docs/fleet/P1.md`…`P6.md` (Pi per packet, NIM_1–NIM_6 via fnox; recipe smoke-tested OK on NIM_1; reviewer NIM_7 read-only). Fleet NOT launched yet.
+
+## REMAINING
+
+### Step 0 for fleet, then packets P1–P6
+1. Lead commits the current base locally (owner approval; do NOT push) — fleet step 0 in `docs/PI-FLEET.md`. Workers need a clean checkout.
+2. Launch packets per `docs/PI-FLEET.md` (max 2 writers, one worktree each, NIM_1–NIM_6).
+3. Lead re-runs gates + real CLI checks, then commits per packet. Do NOT push to remote.
+
+## Constraints
+- Do NOT commit without owner approval
+- Do NOT push to remote
+- Working tree must be clean at session end (or note uncommitted state here)
+- User philosophy: `npx berry-check <target>` = zero build/install, explicit business/dev/marketing overview from get-go

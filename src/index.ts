@@ -71,6 +71,7 @@ export { handleMcpRequest, resolveSafeWorkspacePath, startMcpStdioServer } from 
 export { initWorkflows, type AgentTarget, type WorkflowInitOptions, type WorkflowInitResult } from './workflowInit.ts';
 export { generateAuditPack, runAiReview, type AuditPack } from './auditPack.ts';
 export { generateFixPlan, type FixPlan, formatFixPlanText } from './fixplan.ts';
+export { generateOverview, type OverviewReport, formatOverviewText, formatOverviewJson, formatOverviewAgent } from './overview';
 
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {
