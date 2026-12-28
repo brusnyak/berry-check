@@ -36,5 +36,9 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Ruling (terminal close): after worker_done, check worker-read for follow-up activity BEFORE closing the terminal — a queued coordinator send arrives as a follow-up task on the settled worker; closing killed P1's follow-up audit (escalation ctx_0ca4b37ac710, superseded by pkt1v verifier, no work lost: 9615943 intact).
 
-- P3-verify pkt3v ctx_19e96961b363 (NIM_6) · P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verifier relaunches when slot frees
+- Task P3: complete (commits 1c76f2b..e73cb4f via cherry-pick a61273a; verifier Spec PASS + Quality PASS, no findings; merged-tree gate agent+config+marketing 6 passed, lint clean). Cleanup: pkt3/pkt3v worktrees+branches removed, NIM_6 released then re-acquired by pkt5v.
+- Task P5-verifier relaunched: ctx_e520a943ba3a (NIM_6 lock, pkt5v, review package regenerated post-reboot) — previous verifier died in reboot incident.
+
+## In flight
+- P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verify pkt5v ctx_e520a943ba3a (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
