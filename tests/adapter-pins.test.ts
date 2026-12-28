@@ -32,20 +32,26 @@ function isFloating(cmd: string): boolean {
   if (/^npx --yes( -p)? /.test(cmd) && !/@(?!latest\b)\d/.test(cmd)) return true;
   // uvx <pkg> must carry a @<version> pin
   if (/^uvx /.test(cmd) && !/@\d/.test(cmd)) return true;
+  // pipx run <pkg> must carry a @<version> pin
+  if (/^pipx run /.test(cmd) && !/@\d/.test(cmd)) return true;
   // go run <module>/cmd/<bin> must carry a @v<version> pin
   if (/^go run /.test(cmd) && !/@v\d/.test(cmd)) return true;
   return false;
 }
 
 describe('adapter fallback pins', () => {
-  it('every npxCommand is pinned to an exact version (zero floating/@latest specs)', () => {
+  it('every npxCommand and fallbackCommand is pinned to an exact version (zero floating/@latest specs)', () => {
     const floating: string[] = [];
     let pinned = 0;
     for (const entry of ADAPTER_CATALOG) {
-      if (!entry.npxCommand) continue;
-      pinned += 1;
-      if (isFloating(entry.npxCommand)) {
-        floating.push(`${entry.id}: ${entry.npxCommand}`);
+      const specs = [entry.npxCommand, ...(entry.fallbackCommands ?? [])].filter(
+        (cmd): cmd is string => Boolean(cmd && cmd.trim())
+      );
+      for (const cmd of specs) {
+        pinned += 1;
+        if (isFloating(cmd)) {
+          floating.push(`${entry.id}: ${cmd}`);
+        }
       }
     }
     // eslint-disable-next-line no-console
