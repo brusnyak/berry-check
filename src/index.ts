@@ -20,6 +20,20 @@ import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types
 import { BERRYCHECK_VERSION } from './version.ts';
 export { BERRYCHECK_VERSION } from './version.ts';
 
+// Global scan timeout — prevents a single stuck adapter from hanging CI.
+// Configurable via timeouts.globalScanMs in .berrycheck.json. Default 5 minutes.
+export const GLOBAL_SCAN_TIMEOUT_MS = 300_000;
+
+function withGlobalTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`scan exceeded global timeout of ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 export * from './types.ts';
 export { ADAPTER_CATALOG, deriveLicenseCategory, formatAdapterCatalogPretty } from './adapters/catalog.ts';
 export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
@@ -78,10 +92,14 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
 
   const graph = await buildCapabilityGraph(rootDir, options.scope, config);
 
-  const [externalRes, nativeRes] = await Promise.all([
-    runExternalAdapters(graph, config, options),
-    Promise.resolve(runNativeAnalyzers(graph, config, options.scope)),
-  ]);
+  const globalTimeoutMs = config.timeouts?.globalScanMs ?? GLOBAL_SCAN_TIMEOUT_MS;
+  const [externalRes, nativeRes] = await withGlobalTimeout(
+    Promise.all([
+      runExternalAdapters(graph, config, options),
+      Promise.resolve(runNativeAnalyzers(graph, config, options.scope)),
+    ]),
+    globalTimeoutMs
+  );
 
   const { findings: dedupedFindings, deduplicatedCount } = deduplicateFindings([
     ...externalRes.findings,

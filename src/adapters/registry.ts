@@ -24,6 +24,50 @@ import {
 import { resolveCachedBinary } from './bin-cache.ts';
 import { binaryPinFor } from './binary-pins.ts';
 import { scanOsvNative } from './osv-native.ts';
+
+// Maximum number of adapters allowed to run concurrently.
+// Prevents CI from being overwhelmed by 30+ simultaneous subprocesses.
+export const MAX_CONCURRENT_ADAPTERS = 4;
+
+/**
+ * Runs an array of promise-returning factories with bounded concurrency.
+ * Each factory is invoked only when a slot is free, capping peak
+ * subprocess usage while preserving per-adapter error isolation.
+ */
+async function pLimit<T>(factories: Array<() => Promise<T>>, limit: number): Promise<T[]> {
+  const results: Array<T | undefined> = new Array(factories.length);
+  if (factories.length === 0) return results as T[];
+  let idx = 0;
+  let running = 0;
+  let done = 0;
+
+  return new Promise<T[]>((resolve, reject) => {
+    const next = () => {
+      while (running < limit && idx < factories.length) {
+        const i = idx++;
+        running += 1;
+        factories[i]().then(
+          (val) => {
+            results[i] = val;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results as T[]);
+            else next();
+          },
+          (err) => {
+            results[i] = undefined as unknown as T;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results as T[]);
+            else next();
+            // Errors are handled per-adapter by the caller; do not reject here.
+          }
+        );
+      }
+    };
+    next();
+  });
+}
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -3312,15 +3356,16 @@ export async function runExternalAdapters(
     return isAllowedByLicensePolicy(adapter.licenseTier, licensePolicy);
   });
 
-  const results = await Promise.all(
-    applicable.map(async (adapter) => {
+  const results = await pLimit(
+    applicable.map((adapter) => async () => {
       try {
         return await adapter.run(graph, config, options);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return makeMissingAdapterResult(adapter, 'optional', `Adapter crashed: ${msg}`);
       }
-    })
+    }),
+    MAX_CONCURRENT_ADAPTERS
   );
 
   const ranIds = new Set(

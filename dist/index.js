@@ -3691,6 +3691,38 @@ async function scanOsvNative(graph, options = {}) {
 }
 
 // src/adapters/registry.ts
+var MAX_CONCURRENT_ADAPTERS = 4;
+async function pLimit(factories, limit) {
+  const results = new Array(factories.length);
+  let idx = 0;
+  let running = 0;
+  let done = 0;
+  return new Promise((resolve, reject) => {
+    const next = () => {
+      while (running < limit && idx < factories.length) {
+        const i = idx++;
+        running += 1;
+        factories[i]().then(
+          (val) => {
+            results[i] = val;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results);
+            else next();
+          },
+          (err) => {
+            results[i] = void 0;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results);
+            else next();
+          }
+        );
+      }
+    };
+    next();
+  });
+}
 function getTimeout2(adapter, config) {
   return config.timeouts?.[adapter.id] ?? adapter.defaultTimeoutMs;
 }
@@ -6334,15 +6366,16 @@ async function runExternalAdapters(graph, config, options) {
     if (selectedAdapters.size > 0 && !selectedAdapters.has(adapter.id)) return false;
     return isAllowedByLicensePolicy(adapter.licenseTier, licensePolicy);
   });
-  const results = await Promise.all(
-    applicable.map(async (adapter) => {
+  const results = await pLimit(
+    applicable.map((adapter) => async () => {
       try {
         return await adapter.run(graph, config, options);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return makeMissingAdapterResult(adapter, "optional", `Adapter crashed: ${msg}`);
       }
-    })
+    }),
+    MAX_CONCURRENT_ADAPTERS
   );
   const ranIds = new Set(
     results.filter((r) => r.status.ran).map((r) => r.adapterId)
@@ -13469,6 +13502,16 @@ function formatOverviewAgent(report) {
 }
 
 // src/index.ts
+var GLOBAL_SCAN_TIMEOUT_MS = 3e5;
+function withGlobalTimeout(promise, ms) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`scan exceeded global timeout of ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 async function runScan(options) {
   const startedAt = Date.now();
   const rootDir = path22.resolve(options.targetDir);
@@ -13480,10 +13523,14 @@ async function runScan(options) {
   const strict = options.strict || Boolean(config.strict);
   const licensePolicy = options.ossOnly ? "oss-only" : config.licensePolicy ?? "local-byo";
   const graph = await buildCapabilityGraph(rootDir, options.scope, config);
-  const [externalRes, nativeRes] = await Promise.all([
-    runExternalAdapters(graph, config, options),
-    Promise.resolve(runNativeAnalyzers(graph, config, options.scope))
-  ]);
+  const globalTimeoutMs = config.timeouts?.globalScanMs ?? GLOBAL_SCAN_TIMEOUT_MS;
+  const [externalRes, nativeRes] = await withGlobalTimeout(
+    Promise.all([
+      runExternalAdapters(graph, config, options),
+      Promise.resolve(runNativeAnalyzers(graph, config, options.scope))
+    ]),
+    globalTimeoutMs
+  );
   const { findings: dedupedFindings, deduplicatedCount } = deduplicateFindings([
     ...externalRes.findings,
     ...nativeRes.findings
@@ -13792,6 +13839,7 @@ export {
   ADAPTER_CATALOG,
   BERRYCHECK_VERSION,
   DEV_CHECKLIST_REL_PATH,
+  GLOBAL_SCAN_TIMEOUT_MS,
   INVARIANT_COVERAGE,
   NATIVE_RULES,
   PLAN_CONTRACT_REL_PATH,
