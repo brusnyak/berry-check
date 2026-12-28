@@ -197,8 +197,16 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   const ciSteps: string[] = [];
   if (graph.ci?.workflowFiles?.length) {
     for (const wf of graph.ci.workflowFiles) {
-      // workflow files are YAML; we can't parse JSON. Just note presence.
-      readJsonFile(path.join(targetDir, wf));
+      // Workflow files are YAML, not JSON — read them as text and collect
+      // step names from lines matching `- run:` / `- uses:` directly,
+      // with no YAML dependency.
+      const raw = fs.readFileSync(path.join(targetDir, wf), 'utf8');
+      for (const line of raw.split(/\r?\n/)) {
+        const m = line.match(/^\s*-\s+(run|uses):/);
+        if (!m) continue;
+        const rest = line.slice(m[0].length).trim();
+        ciSteps.push(rest ? rest : m[1]);
+      }
     }
   }
 
@@ -245,12 +253,18 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   };
 
   // --- Marketing / positioning overview ---
+  // An empty `public/` dir alone is not a web entrypoint: require an HTML
+  // entrypoint or a framework/vite/next config signal.
   const hasWebEntrypoint =
     fileExists('index.html', targetDir) ||
     fileExists('app/layout.tsx', targetDir) ||
     fileExists('src/App.tsx', targetDir) ||
     fileExists('pages/_app.tsx', targetDir) ||
-    dirExists('public', targetDir);
+    fileExists('vite.config.js', targetDir) ||
+    fileExists('vite.config.ts', targetDir) ||
+    fileExists('next.config.js', targetDir) ||
+    fileExists('next.config.mjs', targetDir) ||
+    fileExists('next.config.ts', targetDir);
   const isCli = Boolean(pkg?.bin);
   const isDockerized =
     fileExists('Dockerfile', targetDir) ||
