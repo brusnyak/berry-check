@@ -30,6 +30,8 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Enforcement proven live: gate refused 10× during settling (uptime<15m, one load spike 17.18), opened at 15m/load 8.0; wrapper double-count bug found+fixed (count comm=pi only). Relaunched under gate+locks: P1 ctx_f4f3aa8c6f83 (NIM_1), P3 ctx_5617fcaba9cb (NIM_3), resume briefs verified via worker-read. pkt5v HELD by writer-cap gate until a slot frees.
 
+- Task P3: implemented (commit a61273a on brusnyak/pkt3, base 1c76f2b; lead gate re-run agent+config 3 passed, lint clean; predecessor dist/ excluded) — blackbox verification pkt3v ctx_19e96961b363 (NIM_6 lock) dispatched; landing blocked on verdict. NIM_3 released after closing settled P3 terminal (release correctly refused while pi live).
+
 ## In flight
-- P1 pkt1 ctx_f4f3aa8c6f83 (NIM_1) · P3 pkt3 ctx_5617fcaba9cb (NIM_3) · P5-verifier relaunches when slot frees (NIM_6)
+- P1 pkt1 ctx_f4f3aa8c6f83 (NIM_1) · P3-verify pkt3v ctx_19e96961b363 (NIM_6) · P5-verifier relaunches when slot frees
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
