@@ -1,11 +1,14 @@
 # Shippable wrap-up — prompt + checklist (2026-12-28)
 
-State: fleet hardening landed on `agent/ideal-state-p0` @ `3e11eea`,
-**not pushed**; npm `latest` is still 0.3.0 (pre-fleet code). Docs:
-`docs/ROAST-POST-FLEET.md` (evidence + ideal), `docs/AGENT-USAGE.md`
-(agent contract), `docs/fleet/LEDGER.md` (verdicts).
+State: **0.4.0 ship prep DONE** (2026-12-28) on `agent/ideal-state-p0`,
+**not pushed**; npm `latest` is still 0.3.0 (pre-fleet code). Blockers 1–4
+below are resolved (suite 188/188 green, CHANGELOG + 0.4.0 bump + rebuilt
+dist, self-scan CONDITIONAL GO exit 0). Only blocker 5 (owner-gated push/
+merge/tag/publish) remains. Docs: `docs/ROAST-POST-FLEET.md` (evidence +
+ideal), `docs/AGENT-USAGE.md` (agent contract), `docs/fleet/LEDGER.md`
+(verdicts).
 
-## Blockers to shippable (in order)
+## Blockers to shippable (resolved 2026-12-28 except #5 owner-gated)
 
 1. **Full suite not green:** 5 pre-existing `compare-tool.test.ts` env
    failures; suite didn't complete clean in 240s. CI runs `npm test` —

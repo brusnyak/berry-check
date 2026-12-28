@@ -7,7 +7,9 @@
   "ignore": [
     "tests/fixtures/**",
     "tests/**",
-    "**/*.test.*"
+    "**/*.test.*",
+    "src/rules.ts",
+    "src/roast.ts"
   ],
   "rules": {
     "disable": [

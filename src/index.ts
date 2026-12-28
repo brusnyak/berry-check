@@ -17,20 +17,8 @@ import { verifyPlanContract } from './plan.ts';
 import { applySuppressions, loadBaselineSet, writeBaselineFile } from './suppressions.ts';
 import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
-export const BERRYCHECK_VERSION = (() => {
-  for (const rel of ['../package.json', './package.json']) {
-    try {
-      const pkgPath = fileURLToPath(new URL(rel, import.meta.url));
-      if (fs.existsSync(pkgPath)) {
-        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-        if (parsed.version) return parsed.version;
-      }
-    } catch {
-      // continue
-    }
-  }
-  return '0.0.0-dev';
-})();
+import { BERRYCHECK_VERSION } from './version.ts';
+export { BERRYCHECK_VERSION } from './version.ts';
 
 export * from './types.ts';
 export { ADAPTER_CATALOG, deriveLicenseCategory, formatAdapterCatalogPretty } from './adapters/catalog.ts';

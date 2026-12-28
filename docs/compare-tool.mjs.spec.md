@@ -11,11 +11,11 @@
 **User request:** A single `compare-tool.mjs` script that runs every standalone adapter command on a target dir (e.g. ShipCheck), runs berry-check on the same dir, compares each tool's output vs berry-check's attributed findings (precision/recall), prints per-tool metrics, and exits nonzero on threshold breach.
 
 **Evidence gathered (path:line):**
-- Standalone command table per tool — `src/adapters/registry.ts` `ADAPTER_REGISTRY` entries (ai-shipcheck `['.', '--format', 'json']`; gitleaks `['dir', root, '--no-banner', '--report-format', 'json', '--report-path', tmp, '--exit-code', '1']`; ruff `['check','--output-format','json','--select','S,E,F,B,ASYNC',...pyFiles]`; pip-audit `['-f','json',...,'-r',reqFile]`; govulncheck `['-format','json','./...']`; gosec `['-fmt','json','-quiet','./...']`; trivy `['fs','--format','json','--quiet','--scanners','vuln,misconfig','.']`; osv-scanner `['scan','--format','json','-r','.']`; opengrep `['scan','--json','--quiet',...targets]`; semgrep `['scan','--config','auto','--json','--quiet','--metrics=off',...targets]`; bearer `['scan','.','--format','json','--quiet','--exit-code','0']`; tsc `['--noEmit','--pretty','false']`; npm-audit `['audit','--json','--omit=dev']`; pnpm-audit `['audit','--json','--prod']`; mcp-scan `['scan','--json',mcpFile]`; pytest `['-q']` (code-exec, needs `--exec`); promptfoo `['eval','--no-progress-bar','-o',tmpOut]` (network-probe, needs `--exec`); garak reads `.hitlog.jsonl` artifacts directly — registry.ts:301-2480).
+- Standalone command table per tool — `src/adapters/registry.ts` `ADAPTER_REGISTRY` entries (ai-shipcheck `['.', '--format', 'json']`; gitleaks `['dir', root, '--no-banner', '--report-format', 'json', '--report-path', tmp, '--exit-code', '1']`; ruff `['check','--output-format','json','--select','S,B,ASYNC',...pyFiles]`; pip-audit `['-f','json',...,'-r',reqFile]`; govulncheck `['-format','json','./...']`; gosec `['-fmt','json','-quiet','./...']`; trivy `['fs','--format','json','--quiet','--scanners','vuln,misconfig','.']`; osv-scanner `['scan','--format','json','-r','.']`; opengrep `['scan','--json','--quiet',...targets]`; semgrep `['scan','--config','auto','--json','--quiet','--metrics=off',...targets]`; bearer `['scan','.','--format','json','--quiet','--exit-code','0']`; tsc `['--noEmit','--pretty','false']`; npm-audit `['audit','--json','--omit=dev']`; pnpm-audit `['audit','--json','--prod']`; mcp-scan `['scan','--json',mcpFile]`; pytest `['-q']` (code-exec, needs `--exec`); promptfoo `['eval','--no-progress-bar','-o',tmpOut]` (network-probe, needs `--exec`); garak reads `.hitlog.jsonl` artifacts directly — registry.ts:301-2480).
 - Binary resolution & skip semantics — `src/adapters/runner.ts` `resolveBinary` (node_modules/.bin first, then PATH); missing binary → not a failure, recorded as skipped/unverified.
 - Precision/recall definitions & matching rule — `tests/reliability.test.ts:124-152` (`lineBucket=floor(max(1,line)/3)`, `normPath`, `matchesReal` ruleId-exact-or-path+lineBucket, `precisionOf`, `recallOf`); `scripts/benchmark.mjs:42-88` identical logic.
 - Thresholds & exit behavior — `scripts/benchmark.mjs:12-13` (`PRECISION_THRESHOLD=1.0`, `RECALL_THRESHOLD=env 0.8`), exit `1` on any breach, `0` otherwise; skipped tools logged not failed.
-- berry-check invocation — `dist/cli.js` built via `npm run build`; `runScan(options)` with `format:'json'`; exit codes 0/1/2 per AGENTS.md; `format: 'json'` report shape in `src/types.ts` `ScanReport` (findings[], `detectedBy`, capabilities, adapters[]).
+- berry-check invocation — `dist/cli.js` built via `npm run build`; explicit `scan <target> --format json` (flag-aware default means bare target + `--format json` is overview); exit codes 0/1/2 per AGENTS.md; report shape in `src/types.ts` `ScanReport` (findings[], `detectedBy`, capabilities, adapters[]).
 - Existing comparison test — `tests/shipcheck-comparison.test.ts` exists (7.7KB); `tests/benchmarks.test.ts` runs live ai-shipcheck/tsc comparison.
 
 ---
@@ -25,7 +25,7 @@
 ### In scope
 - A single executable `scripts/compare-tool.mjs` (ESM, Node >= 20, shebang `#!/usr/bin/env node`).
 - Runs **every** standalone adapter command from `ADAPTER_REGISTRY` against a user-supplied target dir.
-- Runs berry-check (`dist/cli.js`, `--format json`) on the same target dir.
+- Runs berry-check (`dist/cli.js scan <target> --format json`) on the same target dir; adopts its adapter applicability/skip decisions.
 - Per tool: parse raw output → normalized real findings `{ruleId, path, line}`; match against berry findings attributed to that tool (`detectedBy` includes tool id); compute precision & recall.
 - Print per-tool metrics table; print phantoms (berry attributions not in tool output) and missed (tool findings berry dropped).
 - Exit nonzero (`1`) when any measured tool breaches precision or recall threshold; exit `0` when all thresholds met.
@@ -74,7 +74,7 @@ Exit codes:
 |---|---|---|---|---|---|
 | ai-shipcheck | `ai-shipcheck` | `. --format json` | ts/js | static-read | JSON (findings[]) |
 | gitleaks | `gitleaks` | `dir <root> --no-banner --report-format json --report-path <tmp> --exit-code 1` | any | static-read | JSON array (written to tmp file) |
-| ruff | `ruff` | `check --output-format json --select S,E,F,B,ASYNC <pyFiles...>` | python | static-read | JSON array |
+| ruff | `ruff` | `check --output-format json --select S,B,ASYNC <pyFiles...>` | python | static-read | JSON array |
 | pip-audit | `pip-audit` | `-f json [-r requirements.txt]` | python | static-read | JSON (array or {dependencies}) |
 | govulncheck | `govulncheck` | `-format json ./...` | go | static-read | NDJSON stream |
 | gosec | `gosec` | `-fmt json -quiet ./...` | go | static-read | JSON ({Issues}) |

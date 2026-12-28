@@ -82,16 +82,40 @@ Deleted old `src/overview.ts`.
 - P1 LANDED 8d5c637 (re-review PASS/PASS; merged gate 41 passed; pkt1/pkt1v cleaned, NIM_3/NIM_1 free).
 - P5 LANDED 0164462 (re-review PASS/PASS; merged gate 54 passed; pkt5/pkt5v cleaned, NIM_5/NIM_6 free). P6 LANDED 848865b (verifier PASS/PASS; parked Minor: --offline not fully fail-closed, pre-existing). Dist rebuilt 607052a (lead probes all correct). Final review PASS/PASS with one Important (--offline not fail-closed, pre-existing) — fix wave landed 3668c16 (fallbackAllowed helper, 57 passed); scoped re-review ctx_a84ee515f785 in flight (pktF, NIM_2). Queue: re-review PASS → cleanup close-out (release NIM_2, remove pktF, trash temps, cleanup script, ticket log) → done. Remains: pktF worktree only. Key-in-use: LiteLLM gateway DOWN (load.py blind) — argv sha256 fingerprint + .fleet locks enforce; Nina session's pi procs are other agents', untouched.
 
-## REMAINING — ship sequence (post-fleet; see docs/SHIP-PROMPT.md)
+## DONE — ship prep 0.4.0 (2026-12-28, committed on agent/ideal-state-p0)
+- Full suite green: `npm test` 188/188 (25 files).
+  - Root cause of hang/failures: `tests/ideal-state-p0.test.ts` invoked
+    `scripts/keep-going.mjs`, which ran `npm test` recursively. Added
+    `--no-battery` flag; test uses it.
+  - `scripts/compare-tool.mjs` fixed: explicit `scan` invocation, mirrors
+    berry-check adapter applicability/skip decisions (tsc without
+    node_modules), ruff selection matches registry (`S,B,ASYNC`). All 10
+    compare-tool tests pass incl ShipCheck.
+- CHANGELOG.md added with 0.4.0 section; version bumped 0.4.0 in
+  package.json + package-lock.json; dist rebuilt; CHANGELOG included in
+  npm pack contents (36 files).
+- Self-scan: `.berrycheck.json` ignores own rule/fixture files
+  (`src/rules.ts`, `src/roast.ts`); auth TLS regex no longer matches
+  identifiers ending in `Verify` (`\bverify\s*=\s*False`), regression test
+  added. Self `scan .` now CONDITIONAL GO exit 0 (0 findings, 1 unverified
+  shellcheck); `--strict` exit 1 as expected.
+- Probe JSON version now uses shared `BERRYCHECK_VERSION` from
+  `src/version.ts`; `node dist/cli.js --version` = 0.4.0.
+- Verified CLI probes: bare `.` exit 0 overview; `--strict` exit 1;
+  `--format agent` schema `berrycheck/overview/1` gate `not-run`; SARIF
+  2.1.0; foreign ShipCheck overview exit 0 + scan NO-GO exit 1 (117
+  findings); probe `--checkly` without key exit 1 with unverified note.
 
-Fleet P1–P6 + final review are DONE and cleaned up (above). Next, in order:
-1. Run the wrap-up prompt in docs/SHIP-PROMPT.md: green full suite (fix/quarantine
-   5 compare-tool env failures) → CHANGELOG.md → bump 0.4.0 + dist rebuild +
-   full verification → stop at clean committed branch.
-2. Owner-gated: push branch → merge main → tag v0.4.0 (publish job) → verify
-   `npm view berry-check version` + foreign-repo smoke on published package.
-3. Post-ship packets S1–S7 (docs/SHIP-PROMPT.md §Next packets; evidence in
-   docs/ROAST-POST-FLEET.md): self-hosting FP fix, marketing→evidence signals,
+## REMAINING — owner-gated ship + post-ship packets
+
+1. Owner-gated: commit is on `agent/ideal-state-p0`; push branch → merge main
+   → tag `v0.4.0` (publish job) → verify `npm view berry-check version` +
+   foreign-repo smoke on published package:
+   `git push origin agent/ideal-state-p0`; merge; `git tag v0.4.0 && git push origin v0.4.0`;
+   `npm view berry-check version`; `npx berry-check@0.4.0 .` on a foreign repo.
+2. Post-ship packets S1–S7 (docs/SHIP-PROMPT.md §Next packets; evidence in
+   docs/ROAST-POST-FLEET.md): self-hosting FP fix (init-template ignores +
+   string-literal de-noising), marketing→evidence signals,
    cspell/markdownlint content tier, shellcheck/hadolint binary pins,
    mypy/deptry/staticcheck, opt-in browser probe ring, suite hygiene.
 Agent contract for all of the above: docs/AGENT-USAGE.md.

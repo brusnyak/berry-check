@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CliOptions, UnverifiedCheck } from './types.ts';
+import { BERRYCHECK_VERSION } from './version.ts';
 
 const CHECKLY_API_KEY_ENV = 'CHECKLY_API_KEY';
 const CHECKLY_CONFIG_DIR = '.berrycheck';
@@ -296,7 +297,7 @@ export function runProbe(options: CliOptions): ProbeReport {
 
   return {
     tool: 'berry-check',
-    version: '0.3.0',
+    version: BERRYCHECK_VERSION,
     timestamp: new Date().toISOString(),
     targetUrl,
     checks,

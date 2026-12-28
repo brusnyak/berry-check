@@ -5,7 +5,10 @@
  * Reads NEXT_STEPS.md, picks the top un-done item, and runs the verification
  * battery so an agent has objective evidence before acting. Invoked at the
  * start of every session:
- *   node scripts/keep-going.mjs
+ *   node scripts/keep-going.mjs [--no-battery]
+ *
+ * --no-battery prints the parsed state only (safe inside tests, where the full
+ * battery would spawn `npm test` recursively).
  *
  * The agent does the edits; this script is the hook that keeps it going.
  */
@@ -72,6 +75,11 @@ async function main() {
   console.log('## Top pending item: ' + top.title + '\n');
   console.log(top.body.trim());
   console.log('\n---\n');
+
+  if (process.argv.includes('--no-battery')) {
+    console.log('## Verification battery skipped (--no-battery)\n');
+    return 0;
+  }
 
   // Verification battery so the agent has objective evidence before acting.
   console.log('## Verification battery (pre-flight)\n');

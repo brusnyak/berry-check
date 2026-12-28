@@ -1,15 +1,14 @@
 #!/usr/bin/env node
 
 // src/cli.ts
-import fs19 from "node:fs";
+import fs20 from "node:fs";
 import path23 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 import dotenv from "dotenv";
 
 // src/index.ts
-import fs18 from "node:fs";
+import fs19 from "node:fs";
 import path22 from "node:path";
-import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/adapters/registry.ts
 import crypto from "node:crypto";
@@ -8275,7 +8274,7 @@ function analyzeAuthSurface(graph) {
           surface: "authDb"
         });
       }
-      if (/NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|verify\s*=\s*False/i.test(
+      if (/NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|\bverify\s*=\s*False/i.test(
         l
       )) {
         findings.push({
@@ -10345,6 +10344,23 @@ function applySuppressions(graph, findings, baselineSet) {
   return { active, suppressedCount };
 }
 
+// src/version.ts
+import fs11 from "node:fs";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+var BERRYCHECK_VERSION = (() => {
+  for (const rel of ["../package.json", "./package.json"]) {
+    try {
+      const pkgPath = fileURLToPath3(new URL(rel, import.meta.url));
+      if (fs11.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs11.readFileSync(pkgPath, "utf8"));
+        if (parsed.version) return parsed.version;
+      }
+    } catch {
+    }
+  }
+  return "0.0.0-dev";
+})();
+
 // src/rules.ts
 var NATIVE_RULES = [
   {
@@ -10905,7 +10921,7 @@ function formatDoctorPretty(report) {
 }
 
 // src/probe.ts
-import fs11 from "node:fs";
+import fs12 from "node:fs";
 import path14 from "node:path";
 var CHECKLY_API_KEY_ENV = "CHECKLY_API_KEY";
 var CHECKLY_CONFIG_DIR = ".berrycheck";
@@ -11079,9 +11095,9 @@ function runProbe(options) {
   };
   try {
     const outDir = path14.resolve(process.cwd(), CHECKLY_CONFIG_DIR);
-    fs11.mkdirSync(outDir, { recursive: true });
+    fs12.mkdirSync(outDir, { recursive: true });
     configPath = path14.join(outDir, CHECKLY_CONFIG_FILE);
-    fs11.writeFileSync(configPath, JSON.stringify(configPayload, null, 2), "utf8");
+    fs12.writeFileSync(configPath, JSON.stringify(configPayload, null, 2), "utf8");
   } catch {
   }
   const unverifiedChecks = checkly && !checklyConfigured ? unverifiedNoKey() : [];
@@ -11117,7 +11133,7 @@ function runProbe(options) {
   }
   return {
     tool: "berry-check",
-    version: "0.3.0",
+    version: BERRYCHECK_VERSION,
     timestamp: (/* @__PURE__ */ new Date()).toISOString(),
     targetUrl,
     checks,
@@ -11607,7 +11623,7 @@ function formatAgentReport(report) {
 }
 
 // src/roast.ts
-import fs12 from "node:fs";
+import fs13 from "node:fs";
 import os4 from "node:os";
 import path16 from "node:path";
 var REPRO_FIXTURES = [
@@ -11865,12 +11881,12 @@ function auditSpecHygiene(specText, specFile, contract, ossOnly) {
 }
 async function runSingleFixture(spec, version) {
   const start = Date.now();
-  const tmpDir = fs12.mkdtempSync(path16.join(os4.tmpdir(), "berry-roast-"));
+  const tmpDir = fs13.mkdtempSync(path16.join(os4.tmpdir(), "berry-roast-"));
   try {
     for (const [rel, content] of Object.entries(spec.files)) {
       const full = path16.join(tmpDir, rel);
-      fs12.mkdirSync(path16.dirname(full), { recursive: true });
-      fs12.writeFileSync(full, content, "utf8");
+      fs13.mkdirSync(path16.dirname(full), { recursive: true });
+      fs13.writeFileSync(full, content, "utf8");
     }
     const graph = await buildCapabilityGraph(tmpDir, "full", DEFAULT_CONFIG);
     let actualDetected = false;
@@ -11927,7 +11943,7 @@ async function runSingleFixture(spec, version) {
       durationMs: Date.now() - start
     };
   } finally {
-    fs12.rmSync(tmpDir, { recursive: true, force: true });
+    fs13.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 async function runRoastAudit(rootDir, specInput, options = {}) {
@@ -11939,10 +11955,10 @@ async function runRoastAudit(rootDir, specInput, options = {}) {
     specText = specInput.markdown;
   } else if (specInput.specPath) {
     const resolvedSpec = path16.resolve(rootDir, specInput.specPath);
-    if (!fs12.existsSync(resolvedSpec) || !fs12.statSync(resolvedSpec).isFile()) {
+    if (!fs13.existsSync(resolvedSpec) || !fs13.statSync(resolvedSpec).isFile()) {
       throw new Error(`Plan spec file not found: ${resolvedSpec}`);
     }
-    specText = fs12.readFileSync(resolvedSpec, "utf8");
+    specText = fs13.readFileSync(resolvedSpec, "utf8");
     specFile = normalizeSpecFileLabel(rootDir, resolvedSpec);
   } else {
     throw new Error("Provide either a spec markdown file path or inline markdown text.");
@@ -12070,7 +12086,7 @@ function formatRoastReportPretty(report) {
 }
 
 // src/checklist.ts
-import fs13 from "node:fs";
+import fs14 from "node:fs";
 import path17 from "node:path";
 var DEV_CHECKLIST_REL_PATH = ".berrycheck/dev-checklist.md";
 async function generateEvidenceChecklist(rootDir, options = {}) {
@@ -12089,9 +12105,9 @@ async function generateEvidenceChecklist(rootDir, options = {}) {
   const readyApplicable = statuses.filter((s) => s.applicable && s.available);
   const contractPath = path17.join(rootDir, PLAN_CONTRACT_REL_PATH);
   let contract;
-  if (fs13.existsSync(contractPath)) {
+  if (fs14.existsSync(contractPath)) {
     try {
-      contract = JSON.parse(fs13.readFileSync(contractPath, "utf8"));
+      contract = JSON.parse(fs14.readFileSync(contractPath, "utf8"));
     } catch {
       contract = void 0;
     }
@@ -12148,15 +12164,15 @@ async function generateEvidenceChecklist(rootDir, options = {}) {
   const outPath = path17.join(rootDir, DEV_CHECKLIST_REL_PATH);
   let status = "unchanged";
   if (options.write !== false) {
-    if (fs13.existsSync(outPath)) {
-      const existing = fs13.readFileSync(outPath, "utf8");
+    if (fs14.existsSync(outPath)) {
+      const existing = fs14.readFileSync(outPath, "utf8");
       if (existing !== markdown) {
-        fs13.writeFileSync(outPath, markdown, "utf8");
+        fs14.writeFileSync(outPath, markdown, "utf8");
         status = "updated";
       }
     } else {
-      fs13.mkdirSync(path17.dirname(outPath), { recursive: true });
-      fs13.writeFileSync(outPath, markdown, "utf8");
+      fs14.mkdirSync(path17.dirname(outPath), { recursive: true });
+      fs14.writeFileSync(outPath, markdown, "utf8");
       status = "created";
     }
   }
@@ -12164,7 +12180,7 @@ async function generateEvidenceChecklist(rootDir, options = {}) {
 }
 
 // src/mcpServer.ts
-import fs14 from "node:fs";
+import fs15 from "node:fs";
 import path18 from "node:path";
 import readline from "node:readline";
 var TOOLS = [
@@ -12252,14 +12268,14 @@ var TOOLS = [
 function resolveSafeWorkspacePath(rootReal, requested) {
   const rel = typeof requested === "string" && requested.trim() ? requested.trim() : ".";
   if (path18.isAbsolute(rel)) {
-    const absReal = fs14.realpathSync(rel);
+    const absReal = fs15.realpathSync(rel);
     if (absReal !== rootReal && !absReal.startsWith(rootReal + path18.sep)) {
       throw new Error("Access denied: path escapes workspace root.");
     }
     return absReal;
   }
   const candidate = path18.resolve(rootReal, rel);
-  const resolved = fs14.realpathSync(candidate);
+  const resolved = fs15.realpathSync(candidate);
   if (resolved !== rootReal && !resolved.startsWith(rootReal + path18.sep)) {
     throw new Error("Access denied: path escapes workspace root.");
   }
@@ -12278,7 +12294,7 @@ function sendError(id, code, message) {
 }
 async function handleMcpRequest(req, workspaceRoot) {
   const id = req.id ?? null;
-  const rootReal = fs14.realpathSync(workspaceRoot);
+  const rootReal = fs15.realpathSync(workspaceRoot);
   if (req.method === "notifications/initialized" || req.method === "initialized") {
     return null;
   }
@@ -12467,7 +12483,7 @@ async function handleMcpRequest(req, workspaceRoot) {
   };
 }
 function startMcpStdioServer(workspaceRoot) {
-  const rootReal = fs14.realpathSync(workspaceRoot);
+  const rootReal = fs15.realpathSync(workspaceRoot);
   process.stderr.write(`berry-check MCP stdio server ready (root: ${rootReal})
 `);
   const rl = readline.createInterface({
@@ -12501,18 +12517,18 @@ function startMcpStdioServer(workspaceRoot) {
 }
 
 // src/workflowInit.ts
-import fs15 from "node:fs";
+import fs16 from "node:fs";
 import path19 from "node:path";
 var AGENTS_SECTION_START = "<!-- berry-check:workflow:start -->";
 var AGENTS_SECTION_END = "<!-- berry-check:workflow:end -->";
 var CLAUDE_POST_TOOL_CMD = `node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync(0,'utf8')||'{}');const f=d.tool_input?.file_path||d.tool_response?.filePath;if(!f)process.exit(0);const {execFileSync}=require('child_process');try{execFileSync('npx',['--no-install','berry-check','check-files',f,'--format','agent'],{stdio:'inherit'});}catch(e){process.exit(e.status||1);}"`;
 function ensureDir(filePath) {
-  fs15.mkdirSync(path19.dirname(filePath), { recursive: true });
+  fs16.mkdirSync(path19.dirname(filePath), { recursive: true });
 }
 function readJsonObj(filePath) {
-  if (!fs15.existsSync(filePath)) return {};
+  if (!fs16.existsSync(filePath)) return {};
   try {
-    const parsed = JSON.parse(fs15.readFileSync(filePath, "utf8"));
+    const parsed = JSON.parse(fs16.readFileSync(filePath, "utf8"));
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return parsed;
     }
@@ -12522,7 +12538,7 @@ function readJsonObj(filePath) {
   return {};
 }
 function upsertMcpJson(filePath) {
-  const existed = fs15.existsSync(filePath);
+  const existed = fs16.existsSync(filePath);
   const obj = readJsonObj(filePath);
   const servers = obj.mcpServers && typeof obj.mcpServers === "object" && !Array.isArray(obj.mcpServers) ? { ...obj.mcpServers } : {};
   if (servers["berry-check"]) {
@@ -12534,13 +12550,13 @@ function upsertMcpJson(filePath) {
   };
   obj.mcpServers = servers;
   ensureDir(filePath);
-  fs15.writeFileSync(filePath, `${JSON.stringify(obj, null, 2)}
+  fs16.writeFileSync(filePath, `${JSON.stringify(obj, null, 2)}
 `, "utf8");
   return existed ? "updated" : "created";
 }
 function upsertClaudeSettings(rootDir) {
   const filePath = path19.join(rootDir, ".claude", "settings.json");
-  const existed = fs15.existsSync(filePath);
+  const existed = fs16.existsSync(filePath);
   const obj = readJsonObj(filePath);
   const hooks = obj.hooks && typeof obj.hooks === "object" && !Array.isArray(obj.hooks) ? { ...obj.hooks } : {};
   const postToolUse = Array.isArray(hooks.PostToolUse) ? [...hooks.PostToolUse] : [];
@@ -12567,7 +12583,7 @@ function upsertClaudeSettings(rootDir) {
   hooks.PostToolUse = postToolUse;
   obj.hooks = hooks;
   ensureDir(filePath);
-  fs15.writeFileSync(filePath, `${JSON.stringify(obj, null, 2)}
+  fs16.writeFileSync(filePath, `${JSON.stringify(obj, null, 2)}
 `, "utf8");
   return existed ? "updated" : "created";
 }
@@ -12586,14 +12602,14 @@ function upsertCursorRule(rootDir) {
     "- Before finishing a task, run `npx berry-check . --diff --format agent` and resolve any blocking findings.",
     ""
   ].join("\n");
-  if (fs15.existsSync(filePath)) {
-    const existing = fs15.readFileSync(filePath, "utf8");
+  if (fs16.existsSync(filePath)) {
+    const existing = fs16.readFileSync(filePath, "utf8");
     if (existing === content) return "unchanged";
-    fs15.writeFileSync(filePath, content, "utf8");
+    fs16.writeFileSync(filePath, content, "utf8");
     return "updated";
   }
   ensureDir(filePath);
-  fs15.writeFileSync(filePath, content, "utf8");
+  fs16.writeFileSync(filePath, content, "utf8");
   return "created";
 }
 function upsertAgentsMd(rootDir) {
@@ -12608,12 +12624,12 @@ function upsertAgentsMd(rootDir) {
     "- **Explain a rule:** `npx --no-install berry-check explain <rule-id>`",
     AGENTS_SECTION_END
   ].join("\n");
-  if (!fs15.existsSync(filePath)) {
-    fs15.writeFileSync(filePath, `${block}
+  if (!fs16.existsSync(filePath)) {
+    fs16.writeFileSync(filePath, `${block}
 `, "utf8");
     return "created";
   }
-  const current = fs15.readFileSync(filePath, "utf8");
+  const current = fs16.readFileSync(filePath, "utf8");
   const startIdx = current.indexOf(AGENTS_SECTION_START);
   const endIdx = current.indexOf(AGENTS_SECTION_END);
   if (startIdx >= 0 && endIdx > startIdx) {
@@ -12621,26 +12637,26 @@ function upsertAgentsMd(rootDir) {
     const after = current.slice(endIdx + AGENTS_SECTION_END.length);
     const next = `${before}${block}${after}`;
     if (next === current) return "unchanged";
-    fs15.writeFileSync(filePath, next, "utf8");
+    fs16.writeFileSync(filePath, next, "utf8");
     return "updated";
   }
   const sep2 = current.endsWith("\n") ? "\n" : "\n\n";
-  fs15.writeFileSync(filePath, `${current}${sep2}${block}
+  fs16.writeFileSync(filePath, `${current}${sep2}${block}
 `, "utf8");
   return "updated";
 }
 function upsertPreCommitHook(rootDir) {
   const huskyDir = path19.join(rootDir, ".husky");
   const gitDir = path19.join(rootDir, ".git");
-  const hookPath = fs15.existsSync(huskyDir) ? path19.join(huskyDir, "pre-commit") : fs15.existsSync(gitDir) ? path19.join(gitDir, "hooks", "pre-commit") : path19.join(rootDir, ".githooks", "pre-commit");
+  const hookPath = fs16.existsSync(huskyDir) ? path19.join(huskyDir, "pre-commit") : fs16.existsSync(gitDir) ? path19.join(gitDir, "hooks", "pre-commit") : path19.join(rootDir, ".githooks", "pre-commit");
   const marker = "# berry-check pre-commit";
   const snippet = [
     marker,
     "npx --no-install berry-check . --diff --fail-on high --format agent"
   ].join("\n");
-  if (!fs15.existsSync(hookPath)) {
+  if (!fs16.existsSync(hookPath)) {
     ensureDir(hookPath);
-    fs15.writeFileSync(hookPath, `#!/usr/bin/env sh
+    fs16.writeFileSync(hookPath, `#!/usr/bin/env sh
 set -e
 
 ${snippet}
@@ -12648,18 +12664,18 @@ ${snippet}
       encoding: "utf8",
       mode: 493
     });
-    fs15.chmodSync(hookPath, 493);
+    fs16.chmodSync(hookPath, 493);
     return { path: hookPath, status: "created" };
   }
-  const current = fs15.readFileSync(hookPath, "utf8");
+  const current = fs16.readFileSync(hookPath, "utf8");
   if (current.includes(marker) || current.includes("berry-check")) {
     return { path: hookPath, status: "unchanged" };
   }
   const sep2 = current.endsWith("\n") ? "" : "\n";
-  fs15.writeFileSync(hookPath, `${current}${sep2}
+  fs16.writeFileSync(hookPath, `${current}${sep2}
 ${snippet}
 `, "utf8");
-  fs15.chmodSync(hookPath, 493);
+  fs16.chmodSync(hookPath, 493);
   return { path: hookPath, status: "updated" };
 }
 function upsertCiWorkflow(rootDir) {
@@ -12701,14 +12717,14 @@ function upsertCiWorkflow(rootDir) {
     "        run: npx --no-install berry-check . --oss-only --fail-on high --format sarif > berrycheck.sarif",
     ""
   ].join("\n");
-  if (fs15.existsSync(wfPath)) {
-    const existing = fs15.readFileSync(wfPath, "utf8");
+  if (fs16.existsSync(wfPath)) {
+    const existing = fs16.readFileSync(wfPath, "utf8");
     if (existing === content) return { path: wfPath, status: "unchanged" };
-    fs15.writeFileSync(wfPath, content, "utf8");
+    fs16.writeFileSync(wfPath, content, "utf8");
     return { path: wfPath, status: "updated" };
   }
   ensureDir(wfPath);
-  fs15.writeFileSync(wfPath, content, "utf8");
+  fs16.writeFileSync(wfPath, content, "utf8");
   return { path: wfPath, status: "created" };
 }
 function initWorkflows(rootDir, options = {}) {
@@ -12925,12 +12941,12 @@ function formatFixPlanText(plan) {
 }
 
 // src/overview/generator.ts
-import fs17 from "node:fs";
+import fs18 from "node:fs";
 import path21 from "node:path";
-import { fileURLToPath as fileURLToPath3 } from "node:url";
+import { fileURLToPath as fileURLToPath4 } from "node:url";
 
 // src/overview/helpers.ts
-import fs16 from "node:fs";
+import fs17 from "node:fs";
 import path20 from "node:path";
 import { execSync } from "node:child_process";
 function safeExec(cmd, cwd) {
@@ -12942,21 +12958,21 @@ function safeExec(cmd, cwd) {
 }
 function readJsonFile(filePath) {
   try {
-    return JSON.parse(fs16.readFileSync(filePath, "utf8"));
+    return JSON.parse(fs17.readFileSync(filePath, "utf8"));
   } catch {
     return null;
   }
 }
 function fileExists(rel, baseDir) {
   try {
-    return fs16.existsSync(path20.resolve(baseDir, rel));
+    return fs17.existsSync(path20.resolve(baseDir, rel));
   } catch {
     return false;
   }
 }
 function dirExists(rel, baseDir) {
   try {
-    return fs16.statSync(path20.resolve(baseDir, rel)).isDirectory();
+    return fs17.statSync(path20.resolve(baseDir, rel)).isDirectory();
   } catch {
     return false;
   }
@@ -13028,7 +13044,7 @@ function surfaceRiskLevel(name, active, findings) {
 }
 
 // src/overview/generator.ts
-var MODULE_DIR = path21.dirname(fileURLToPath3(import.meta.url));
+var MODULE_DIR = path21.dirname(fileURLToPath4(import.meta.url));
 var BERRYCHECK_VERSION2 = (() => {
   const candidates = [
     path21.join(MODULE_DIR, "package.json"),
@@ -13037,8 +13053,8 @@ var BERRYCHECK_VERSION2 = (() => {
   ];
   for (const pkgPath of candidates) {
     try {
-      if (fs17.existsSync(pkgPath)) {
-        const parsed = JSON.parse(fs17.readFileSync(pkgPath, "utf8"));
+      if (fs18.existsSync(pkgPath)) {
+        const parsed = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
         if (parsed.version) return parsed.version;
       }
     } catch {
@@ -13145,7 +13161,7 @@ async function generateOverview(options) {
   const ciSteps = [];
   if (graph.ci?.workflowFiles?.length) {
     for (const wf of graph.ci.workflowFiles) {
-      const raw = fs17.readFileSync(path21.join(targetDir, wf), "utf8");
+      const raw = fs18.readFileSync(path21.join(targetDir, wf), "utf8");
       for (const line of raw.split(/\r?\n/)) {
         const m = line.match(/^\s*-\s+(run|uses):/);
         if (!m) continue;
@@ -13461,19 +13477,6 @@ function formatOverviewAgent(report) {
 }
 
 // src/index.ts
-var BERRYCHECK_VERSION = (() => {
-  for (const rel of ["../package.json", "./package.json"]) {
-    try {
-      const pkgPath = fileURLToPath4(new URL(rel, import.meta.url));
-      if (fs18.existsSync(pkgPath)) {
-        const parsed = JSON.parse(fs18.readFileSync(pkgPath, "utf8"));
-        if (parsed.version) return parsed.version;
-      }
-    } catch {
-    }
-  }
-  return "0.0.0-dev";
-})();
 async function runScan(options) {
   const startedAt = Date.now();
   const rootDir = path22.resolve(options.targetDir);
@@ -13650,12 +13653,12 @@ async function runScan(options) {
 function confinePathToWorkspace(rootReal, requested) {
   const candidate = path22.isAbsolute(requested) ? path22.resolve(requested) : path22.resolve(rootReal, requested);
   let probe = candidate;
-  while (!fs18.existsSync(probe)) {
+  while (!fs19.existsSync(probe)) {
     const parent = path22.dirname(probe);
     if (parent === probe) break;
     probe = parent;
   }
-  const realBase = fs18.existsSync(probe) ? fs18.realpathSync(probe) : probe;
+  const realBase = fs19.existsSync(probe) ? fs19.realpathSync(probe) : probe;
   const tail = path22.relative(probe, candidate);
   const realCandidate = tail ? path22.resolve(realBase, tail) : realBase;
   if (realCandidate !== rootReal && !realCandidate.startsWith(rootReal + path22.sep)) {
@@ -13666,7 +13669,7 @@ function confinePathToWorkspace(rootReal, requested) {
 }
 async function runCheckFiles(rootDirInput, files, options = {}) {
   const startedAt = Date.now();
-  const rootReal = fs18.realpathSync(path22.resolve(rootDirInput));
+  const rootReal = fs19.realpathSync(path22.resolve(rootDirInput));
   const { config, error } = loadConfig(rootReal);
   if (error) {
     throw new Error(error);
@@ -13681,7 +13684,7 @@ async function runCheckFiles(rootDirInput, files, options = {}) {
     const { absPath, relPath } = confinePathToWorkspace(rootReal, trimmed);
     if (!relPath || relPath === ".") continue;
     if (isPathIgnored(relPath, config.ignore ?? [])) continue;
-    if (fs18.existsSync(absPath) && fs18.statSync(absPath).isFile()) {
+    if (fs19.existsSync(absPath) && fs19.statSync(absPath).isFile()) {
       if (!requestedRel.includes(relPath)) {
         requestedRel.push(relPath);
       }
@@ -14299,7 +14302,7 @@ async function main() {
     process.exit(0);
   }
   const resolvedTarget = path23.resolve(options.targetDir);
-  if (!fs19.existsSync(resolvedTarget) || !fs19.statSync(resolvedTarget).isDirectory()) {
+  if (!fs20.existsSync(resolvedTarget) || !fs20.statSync(resolvedTarget).isDirectory()) {
     console.error(`Error: Target path is not a directory: ${resolvedTarget}`);
     process.exit(2);
   }
@@ -14415,7 +14418,7 @@ async function main() {
 var isCliEntry = (() => {
   if (!process.argv[1]) return false;
   try {
-    return fs19.realpathSync(process.argv[1]) === fileURLToPath5(import.meta.url);
+    return fs20.realpathSync(process.argv[1]) === fileURLToPath5(import.meta.url);
   } catch {
     return path23.resolve(process.argv[1]) === fileURLToPath5(import.meta.url);
   }

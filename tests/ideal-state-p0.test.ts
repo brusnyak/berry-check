@@ -179,7 +179,7 @@ describe('P0 ideal-state regressions', () => {
   });
 
   it('keep-going.mjs recognizes trailing [DONE] headings', () => {
-    const out = execFileSync(process.execPath, ['scripts/keep-going.mjs'], {
+    const out = execFileSync(process.execPath, ['scripts/keep-going.mjs', '--no-battery'], {
       cwd: process.cwd(),
       encoding: 'utf8',
     });

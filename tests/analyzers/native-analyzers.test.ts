@@ -290,6 +290,20 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
     expect(tls!.severity).toBe('high');
   });
 
+  it('does not flag identifiers ending in Verify assigned false', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-auth-tls-fp-'));
+    tempDirs.push(dir);
+    const graph = writeGraph(dir, {
+      'src/parser.ts': `
+let seenJsonParserWithoutVerify = false;
+`,
+    }, {
+      authDb: { active: true, evidence: ['dependency:axios'] },
+    });
+    const res = analyzeAuthSurface(graph);
+    expect(res.findings.filter((f: Finding) => f.ruleId === 'berry:auth-tls-disabled')).toEqual([]);
+  });
+
   it('returns empty when no auth surfaces', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-auth-off-'));
     tempDirs.push(dir);

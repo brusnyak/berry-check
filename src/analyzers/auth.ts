@@ -170,7 +170,7 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
       }
 
       if (
-        /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|verify\s*=\s*False/i.test(
+        /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|\bverify\s*=\s*False/i.test(
           l
         )
       ) {
