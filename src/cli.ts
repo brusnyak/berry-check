@@ -39,6 +39,17 @@ import type { CliOptions, LicensePolicy, OutputFormat, Severity } from './types.
 
 dotenv.config({ quiet: true });
 
+/**
+ * parseArgs returns a CliOptions, but the returned object additionally carries
+ * two non-typed flags used to route the default command:
+ *   __commandGiven  - the user typed an explicit subcommand keyword
+ *   __failOnSet     - --fail-on was passed explicitly (default is 'high')
+ */
+interface ParsedCliOptions extends CliOptions {
+  __commandGiven: boolean;
+  __failOnSet: boolean;
+}
+
 export const HELP_TEXT = `
 berry-check v${BERRYCHECK_VERSION} — Multi-language code governance, AI/MCP & business readiness ship gate
 
@@ -97,7 +108,9 @@ Exit Codes:
 export function parseArgs(argv: string[]): CliOptions {
   const args = [...argv];
   let command: CliOptions['command'] = 'overview';
+  let commandGiven = false;
   let targetDir = '.';
+  let failOnExplicit = false;
   let explainRuleId: string | undefined;
   let planSpecPath: string | undefined;
   let opengrepConfig: string | undefined;
@@ -195,6 +208,7 @@ export function parseArgs(argv: string[]): CliOptions {
     args[0] === 'overview'
   ) {
     command = args[0];
+    commandGiven = true;
     idx = 1;
   }
 
@@ -341,6 +355,7 @@ export function parseArgs(argv: string[]): CliOptions {
         throw new Error(`Invalid --fail-on value "${val ?? ''}". Expected critical|high|medium|low.`);
       }
       failOn = val as Exclude<Severity, 'warning'>;
+      failOnExplicit = true;
     } else if (arg === '--format') {
       const val = args[++idx];
       if (!val || !['pretty', 'json', 'markdown', 'sarif', 'agent'].includes(val)) {
@@ -352,7 +367,25 @@ export function parseArgs(argv: string[]): CliOptions {
     }
   }
 
-  return baseOpts();
+  const opts = baseOpts() as ParsedCliOptions;
+  opts.__commandGiven = commandGiven;
+  opts.__failOnSet = failOnExplicit;
+  return opts;
+}
+
+/** Gate flags that turn the default (overview) command into a scan with a gate exit code. */
+function hasGateFlags(options: ParsedCliOptions): boolean {
+  return (
+    options.scope === 'diff' ||
+    options.strict === true ||
+    options.exec === true ||
+    options.fixPlan === true ||
+    options.auditPack === true ||
+    options.writeBaselinePath !== undefined ||
+    (options.adapters ?? []).length > 0 ||
+    (options.categories ?? []).length > 0 ||
+    options.__failOnSet === true
+  );
 }
 
 async function main(): Promise<void> {
@@ -488,7 +521,19 @@ async function main(): Promise<void> {
       process.exit(report.exitCode);
     }
 
-    if (options.command === 'overview') {
+    // Flag-aware default command: a bare `berry-check <target>` prints the
+    // overview (exit 0), but any gate flag or a sarif/markdown format routes
+    // to scan semantics with the gate exit code -- never a false-green
+    // overview. An explicit `overview` subcommand is honored as-is.
+    const parsed = options as unknown as ParsedCliOptions;
+    const isDefaultOverview = options.command === 'overview' && !parsed.__commandGiven;
+    const forceScan =
+      isDefaultOverview &&
+      (hasGateFlags(parsed) ||
+        options.format === 'sarif' ||
+        options.format === 'markdown');
+
+    if (options.command === 'overview' && !forceScan) {
       const report = await generateOverview(options);
       if (!options.quiet) {
         if (options.format === 'json') {
