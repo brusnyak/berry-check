@@ -706,7 +706,8 @@ var ADAPTER_CATALOG = [
     outputFlags: "dir . -o cyclonedx-json",
     executionClass: "static-read",
     supportsDiff: false,
-    implemented: false,
+    implemented: true,
+    fallbackCommands: ["go run github.com/anchore/syft/cmd/syft@v0.80.0"],
     installCommand: "brew install syft || go install github.com/anchore/syft/cmd/syft@latest",
     notes: "Apache-2.0 SBOM generator for CycloneDX output + license inventory; candidate adapter (Phase 2)."
   },
@@ -4376,7 +4377,7 @@ var ADAPTER_REGISTRY = [
     emitsCategories: ["Security & Secrets"],
     installHint: "Install gitleaks (`brew install gitleaks` or `go install github.com/gitleaks/gitleaks/v8@latest`)",
     isApplicable: () => true,
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter("gitleaks");
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
@@ -5207,7 +5208,7 @@ var ADAPTER_REGISTRY = [
     isApplicable: (graph) => graph.allFiles.some(
       (f) => /package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
     ),
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter("osv-scanner");
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
@@ -6897,6 +6898,63 @@ ${res.stderr}`);
       });
     }
   },
+  {
+    id: "syft",
+    name: "Syft",
+    binary: "syft",
+    license: "Apache-2.0",
+    licenseTier: "permissive",
+    executionClass: "static-read",
+    supportsDiff: false,
+    defaultTimeoutMs: 12e4,
+    category: "Security & Secrets",
+    emitsCategories: ["Security & Secrets", "Operations & Distribution"],
+    installHint: "Install syft (`brew install syft || go install github.com/anchore/syft/cmd/syft@latest`).",
+    isApplicable: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter("syft");
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ["dir", ".", "-o", "cyclonedx-json", "--file", "-"],
+        parse: (stdout) => {
+          const findings = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const components = parsed.components ?? [];
+              for (const comp of components) {
+                const vulns = comp.vulnerabilities ?? [];
+                for (const v of vulns) {
+                  findings.push({
+                    id: `SYFT-${v.id ?? "unknown"}-${comp.name ?? "unknown"}`,
+                    ruleId: `syft:${v.id ?? "unknown"}`,
+                    title: `Syft: ${v.id ?? "vulnerability"} in ${comp.name ?? "unknown"}`,
+                    description: v.title ?? v.description ?? "Vulnerability detected in dependency",
+                    category: "Security & Secrets",
+                    severity: v.severity ? v.severity.toLowerCase() : "medium",
+                    confidence: 0.85,
+                    path: comp.purl ?? comp.name ?? "unknown",
+                    line: 1,
+                    findingClass: `syft-${v.id ?? "unknown"}`,
+                    dedupKey: "",
+                    detectedBy: ["syft"],
+                    remediation: `Upgrade ${comp.name ?? "dependency"} to address ${v.id ?? "vulnerability"}.`
+                  });
+                }
+              }
+            }
+          } catch {
+          }
+          return findings;
+        },
+        assessedCategories: ["Security & Secrets", "Operations & Distribution"]
+      });
+    }
+  },
   ...TIER2_EXTRA_ADAPTERS
 ];
 function adapterRequiresSurface(adapter) {
@@ -7043,6 +7101,38 @@ async function runExternalAdapters(graph, config, options) {
         ran: false,
         skippedReason: reason
       });
+    }
+  }
+  if (options?.offline) {
+    for (const adapter of ADAPTER_REGISTRY) {
+      if (!adapter.isRequired?.(graph)) continue;
+      const res = results.find((r) => r.adapterId === adapter.id);
+      const ran = res?.status.ran ?? false;
+      if (!ran) {
+        findings.push({
+          id: `REQUIRED-ADAPTER-MISSING-${adapter.id.toUpperCase()}`,
+          ruleId: `required-adapter:${adapter.id}`,
+          title: `Required adapter "${adapter.id}" unavailable under --offline`,
+          description: `${adapter.name} is a required supply-chain adapter for this repo but could not be resolved or executed under --offline. Install it locally or disable --offline.`,
+          category: "Security & Secrets",
+          severity: "critical",
+          confidence: 1,
+          path: ".",
+          line: 1,
+          findingClass: `required-adapter-${adapter.id}`,
+          dedupKey: "",
+          detectedBy: ["berry-check"],
+          remediation: `Install ${adapter.name} locally (${adapter.installHint}) or run without --offline.`
+        });
+        unverifiedChecks.push({
+          id: `UNV-REQUIRED-ADAPTER-${adapter.id.toUpperCase()}`,
+          check: `${adapter.name} (required under --offline)`,
+          category: standardizeCategory(adapter.category),
+          reason: `${adapter.name} is required but unavailable under --offline.`,
+          howToVerify: adapter.installHint,
+          source: `adapter:${adapter.id}`
+        });
+      }
     }
   }
   return { findings, unverifiedChecks, statuses };
@@ -13880,7 +13970,25 @@ async function generateOverview(options) {
     readme: hasReadme,
     license,
     targetAudience,
-    discovery
+    discovery,
+    metadataCompleteness: {
+      repository: Boolean(pkg?.repository?.url || pkg?.repository),
+      homepage: Boolean(pkg?.homepage),
+      bugs: Boolean(pkg?.bugs?.url || pkg?.bugs),
+      license: Boolean(pkg?.license)
+    },
+    docsPresence: {
+      changelog: fileExists("CHANGELOG.md", targetDir) || fileExists("CHANGELOG", targetDir),
+      contributing: fileExists("CONTRIBUTING.md", targetDir) || fileExists("CONTRIBUTING", targetDir),
+      security: fileExists("SECURITY.md", targetDir) || fileExists("SECURITY", targetDir)
+    },
+    webSignals: {
+      robotsTxt: fileExists("robots.txt", targetDir),
+      sitemap: fileExists("sitemap.xml", targetDir) || fileExists("sitemap_index.xml", targetDir),
+      htmlEntrypoint: hasWebEntrypoint
+    },
+    analyticsPresence: false
+    // network detection not in scope for static overview; set via probe ring
   };
   const strengths = [];
   const concerns = [];
@@ -13932,6 +14040,21 @@ async function generateOverview(options) {
   }
   if (!marketing.cliPackage && !marketing.publicEntrypoint) {
     recommendations.push("Clarify how users access this project (CLI, web, or library).");
+  }
+  if (!marketing.docsPresence.changelog) {
+    recommendations.push("Add CHANGELOG.md \u2014 release history is a trust signal for adopters.");
+  }
+  if (!marketing.docsPresence.contributing) {
+    recommendations.push("Add CONTRIBUTING.md \u2014 helps external contributors engage.");
+  }
+  if (!marketing.docsPresence.security) {
+    recommendations.push("Add SECURITY.md \u2014 documents vulnerability reporting policy.");
+  }
+  if (!marketing.metadataCompleteness.repository) {
+    recommendations.push("Add repository URL to package.json \u2014 improves discoverability and trust.");
+  }
+  if (!marketing.metadataCompleteness.homepage) {
+    recommendations.push("Add homepage URL to package.json \u2014 project landing page for users.");
   }
   const mainSurface = surfaces.find((s) => s.active)?.name;
   const oneLiner = `A ${positioning} built with ${graph.languages.length ? graph.languages.join(", ") : "unknown language"}${mainSurface ? `, with ${mainSurface} surface active` : ""}.`;
@@ -14024,6 +14147,10 @@ function formatOverviewText(report) {
   lines.push(`  Dockerized: ${report.marketing.dockerized ? "yes" : "no"}`);
   lines.push(`  README: ${report.marketing.readme ? "yes" : "no"}`);
   lines.push(`  License: ${report.marketing.license}`);
+  lines.push(`  Metadata: repository=${report.marketing.metadataCompleteness.repository ? "yes" : "no"}, homepage=${report.marketing.metadataCompleteness.homepage ? "yes" : "no"}, bugs=${report.marketing.metadataCompleteness.bugs ? "yes" : "no"}, license=${report.marketing.metadataCompleteness.license ? "yes" : "no"}`);
+  lines.push(`  Docs: changelog=${report.marketing.docsPresence.changelog ? "yes" : "no"}, contributing=${report.marketing.docsPresence.contributing ? "yes" : "no"}, security=${report.marketing.docsPresence.security ? "yes" : "no"}`);
+  lines.push(`  Web: robots.txt=${report.marketing.webSignals.robotsTxt ? "yes" : "no"}, sitemap=${report.marketing.webSignals.sitemap ? "yes" : "no"}`);
+  lines.push(`  Analytics: ${report.marketing.analyticsPresence ? "present" : "not assessed (static only)"}`);
   lines.push("");
   lines.push("\u{1F4A1} Recommendations");
   lines.push(sep);
@@ -14087,7 +14214,11 @@ function formatOverviewAgent(report) {
       readme: marketing.readme,
       license: marketing.license,
       targetAudience: marketing.targetAudience,
-      discovery: marketing.discovery
+      discovery: marketing.discovery,
+      metadataCompleteness: marketing.metadataCompleteness,
+      docsPresence: marketing.docsPresence,
+      webSignals: marketing.webSignals,
+      analyticsPresence: marketing.analyticsPresence
     },
     overall: {
       oneLiner: overall.oneLiner,

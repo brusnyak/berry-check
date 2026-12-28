@@ -91,6 +91,10 @@ export function formatOverviewText(report: OverviewReport): string {
   lines.push(`  Dockerized: ${report.marketing.dockerized ? 'yes' : 'no'}`);
   lines.push(`  README: ${report.marketing.readme ? 'yes' : 'no'}`);
   lines.push(`  License: ${report.marketing.license}`);
+  lines.push(`  Metadata: repository=${report.marketing.metadataCompleteness.repository ? 'yes' : 'no'}, homepage=${report.marketing.metadataCompleteness.homepage ? 'yes' : 'no'}, bugs=${report.marketing.metadataCompleteness.bugs ? 'yes' : 'no'}, license=${report.marketing.metadataCompleteness.license ? 'yes' : 'no'}`);
+  lines.push(`  Docs: changelog=${report.marketing.docsPresence.changelog ? 'yes' : 'no'}, contributing=${report.marketing.docsPresence.contributing ? 'yes' : 'no'}, security=${report.marketing.docsPresence.security ? 'yes' : 'no'}`);
+  lines.push(`  Web: robots.txt=${report.marketing.webSignals.robotsTxt ? 'yes' : 'no'}, sitemap=${report.marketing.webSignals.sitemap ? 'yes' : 'no'}`);
+  lines.push(`  Analytics: ${report.marketing.analyticsPresence ? 'present' : 'not assessed (static only)'}`);
   lines.push('');
 
   lines.push('💡 Recommendations');
@@ -160,6 +164,10 @@ export function formatOverviewAgent(report: OverviewReport): string {
       license: marketing.license,
       targetAudience: marketing.targetAudience,
       discovery: marketing.discovery,
+      metadataCompleteness: marketing.metadataCompleteness,
+      docsPresence: marketing.docsPresence,
+      webSignals: marketing.webSignals,
+      analyticsPresence: marketing.analyticsPresence,
     },
     overall: {
       oneLiner: overall.oneLiner,

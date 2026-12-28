@@ -504,6 +504,10 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
         return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
       }
 
+      if (joined.includes('syft')) {
+        return { exitCode: 0, stdout: JSON.stringify({ components: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
       return { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 10 };
     });
 

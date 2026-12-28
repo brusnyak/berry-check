@@ -3587,6 +3587,64 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       });
     },
   },
+  {
+    id: 'syft',
+    name: 'Syft',
+    binary: 'syft',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 120000,
+    category: 'Security & Secrets',
+    emitsCategories: ['Security & Secrets', 'Operations & Distribution'],
+    installHint: 'Install syft (`brew install syft || go install github.com/anchore/syft/cmd/syft@latest`).',
+    isApplicable: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('syft');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['dir', '.', '-o', 'cyclonedx-json', '--file', '-'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const components = parsed.components ?? [];
+              for (const comp of components) {
+                const vulns = comp.vulnerabilities ?? [];
+                for (const v of vulns) {
+                  findings.push({
+                    id: `SYFT-${v.id ?? 'unknown'}-${comp.name ?? 'unknown'}`,
+                    ruleId: `syft:${v.id ?? 'unknown'}`,
+                    title: `Syft: ${v.id ?? 'vulnerability'} in ${comp.name ?? 'unknown'}`,
+                    description: v.title ?? v.description ?? 'Vulnerability detected in dependency',
+                    category: 'Security & Secrets',
+                    severity: v.severity ? v.severity.toLowerCase() as Severity : 'medium',
+                    confidence: 0.85,
+                    path: comp.purl ?? comp.name ?? 'unknown',
+                    line: 1,
+                    findingClass: `syft-${v.id ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['syft'],
+                    remediation: `Upgrade ${comp.name ?? 'dependency'} to address ${v.id ?? 'vulnerability'}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Security & Secrets', 'Operations & Distribution'],
+      });
+    },
+  },
   ...TIER2_EXTRA_ADAPTERS,
 ];
 

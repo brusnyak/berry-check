@@ -317,6 +317,23 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
     license,
     targetAudience,
     discovery,
+    metadataCompleteness: {
+      repository: Boolean(pkg?.repository?.url || pkg?.repository),
+      homepage: Boolean(pkg?.homepage),
+      bugs: Boolean(pkg?.bugs?.url || pkg?.bugs),
+      license: Boolean(pkg?.license),
+    },
+    docsPresence: {
+      changelog: fileExists('CHANGELOG.md', targetDir) || fileExists('CHANGELOG', targetDir),
+      contributing: fileExists('CONTRIBUTING.md', targetDir) || fileExists('CONTRIBUTING', targetDir),
+      security: fileExists('SECURITY.md', targetDir) || fileExists('SECURITY', targetDir),
+    },
+    webSignals: {
+      robotsTxt: fileExists('robots.txt', targetDir),
+      sitemap: fileExists('sitemap.xml', targetDir) || fileExists('sitemap_index.xml', targetDir),
+      htmlEntrypoint: hasWebEntrypoint,
+    },
+    analyticsPresence: false, // network detection not in scope for static overview; set via probe ring
   };
 
   // --- Overall assessment ---
@@ -377,6 +394,23 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
 
   if (!marketing.cliPackage && !marketing.publicEntrypoint) {
     recommendations.push('Clarify how users access this project (CLI, web, or library).');
+  }
+
+  // Evidence-based content recommendations (S3 content tier)
+  if (!marketing.docsPresence.changelog) {
+    recommendations.push('Add CHANGELOG.md — release history is a trust signal for adopters.');
+  }
+  if (!marketing.docsPresence.contributing) {
+    recommendations.push('Add CONTRIBUTING.md — helps external contributors engage.');
+  }
+  if (!marketing.docsPresence.security) {
+    recommendations.push('Add SECURITY.md — documents vulnerability reporting policy.');
+  }
+  if (!marketing.metadataCompleteness.repository) {
+    recommendations.push('Add repository URL to package.json — improves discoverability and trust.');
+  }
+  if (!marketing.metadataCompleteness.homepage) {
+    recommendations.push('Add homepage URL to package.json — project landing page for users.');
   }
 
   const mainSurface = surfaces.find((s) => s.active)?.name;

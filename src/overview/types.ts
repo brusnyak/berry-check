@@ -70,6 +70,24 @@ export interface MarketingOverview {
   license: string;
   targetAudience: string;
   discovery: string[];
+  // Evidence-based signals (file-level, no network) for the content tier
+  metadataCompleteness: {
+    repository: boolean;
+    homepage: boolean;
+    bugs: boolean;
+    license: boolean;
+  };
+  docsPresence: {
+    changelog: boolean;
+    contributing: boolean;
+    security: boolean;
+  };
+  webSignals: {
+    robotsTxt: boolean;
+    sitemap: boolean;
+    htmlEntrypoint: boolean;
+  };
+  analyticsPresence: boolean;
 }
 
 export interface OverallAssessment {
@@ -142,6 +160,10 @@ export interface OverviewAgentMarketing {
   license: string;
   targetAudience: string;
   discovery: string[];
+  metadataCompleteness: MarketingOverview['metadataCompleteness'];
+  docsPresence: MarketingOverview['docsPresence'];
+  webSignals: MarketingOverview['webSignals'];
+  analyticsPresence: boolean;
 }
 
 export interface OverviewAgentOverall {
