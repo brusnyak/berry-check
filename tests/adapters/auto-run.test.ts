@@ -561,12 +561,12 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
 
     expect(gitleaks?.ran).toBe(false);
     expect(gitleaks?.available).toBe(false);
-    expect(gitleaks?.skippedReason).toContain('Auto-fetch via "go run github.com/gitleaks/gitleaks/v8@latest" failed');
+    expect(gitleaks?.skippedReason).toContain('Auto-fetch via "go run github.com/gitleaks/gitleaks/v8@v8.30.1" failed');
     expect(gitleaks?.skippedReason).toContain('brew install gitleaks');
 
     expect(tsc?.ran).toBe(false);
     expect(tsc?.available).toBe(false);
-    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript tsc" failed');
+    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript@7.1.2 tsc" failed');
   });
 
   it('keeps pytest and promptfoo gated behind --exec even when allowNpx is true', async () => {
