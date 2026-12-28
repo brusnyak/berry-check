@@ -74,7 +74,7 @@ Deleted old `src/overview.ts`.
 - P1 implemented (9615943 on brusnyak/pkt1; lead gate cli-routing 33 passed, lint clean) — verifier pkt1v ctx_f794db3875d6 (NIM_3) dispatched; NIM_1 released.
 - P3 LANDED e73cb4f (verifier PASS/PASS; merged gate 6 passed; pkt3/pkt3v cleaned up, NIM_6 released+reused). P5 verifier relaunched ctx_e520a943ba3a under gate.
 - P1 verifier FAIL (bare --baseline false-green) → fix loop round 1 ctx_c90b6ee1579a in pkt1 (NIM_1).
-- P5 verifier FAIL (fallbackCommands pipx unpinned/untested; npxCommand+osv sha PASS) → fix loop round 1 ctx_8071557fdde4 in pkt5 (NIM_5).
+- P5 verifier FAIL (fallbackCommands pipx unpinned/untested; npxCommand+osv sha PASS) → fix loop round 1 implemented 2b85c26 (lead gate 13 passed) — scoped re-review ctx_0aee2036a276 (NIM_6). NIM_5 released.
 - P1 LANDED 8d5c637 (re-review PASS/PASS; merged gate 41 passed; pkt1/pkt1v cleaned, NIM_3/NIM_1 free). In flight: pkt5-fix only. Queue: P5 re-review → land P5 → P6 docs → final review → dist rebuild → cleanup close-out + ticket. Remains: pkt5, pkt5v worktrees. Key-in-use: LiteLLM gateway DOWN (load.py blind) — argv sha256 fingerprint + .fleet locks enforce; Nina session's pi procs are other agents', untouched.
 
 ## REMAINING
