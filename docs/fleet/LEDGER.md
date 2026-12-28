@@ -22,6 +22,8 @@ never rm -r, report removed/remains, ticket-log at close-out.
 - Task P4: complete (commits 553023a..90b6466, lead-reviewed, merged gate 5 passed + lint clean)
 - Task P4 review: clean (verifier pkt4v ctx_3901908caee9 NIM_6 — Spec PASS, Quality PASS; 5/5 tests + lint run by verifier, own negative probe public/+vite.config.ts=true and dash-less run: lines not harvested; Minors parked: weak positioning assertion tests/overview-marketing.test.ts:66, safeExec git stderr noise pre-existing; verifier dist regen restored, worktree left clean)
 
+- Task P5: implemented (commit 5cfa115 on brusnyak/pkt5, base 1c76f2b; lead gate re-run adapter-pins+auto-run 13 passed, lint clean; worker dist/ excluded) — blackbox verification pkt5v ctx_07b922f862bb (NIM_6) dispatched; landing blocked on verdict. Lead-noted open questions for verifier: fallbackCommands pipx specs and installCommand @latest strings.
+
 ## In flight
-- P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5 pkt5 ctx_9faabbc445d5 (NIM_5)
+- P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5-verify pkt5v ctx_07b922f862bb (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
