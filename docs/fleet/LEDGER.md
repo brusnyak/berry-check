@@ -46,6 +46,9 @@ never rm -r, report removed/remains, ticket-log at close-out.
 - Task P5 fix round 1: implemented (commit 2b85c26 on brusnyak/pkt5; lead gate re-run adapter-pins+auto-run 13 passed, lint clean; mcp-scan@0.4.3 kept distinct from snyk-agent-scan@0.7.5 per PyPI) — scoped re-review pkt5v ctx_0aee2036a276 (NIM_6 lock, worktree ff'd to 2b85c26) dispatched; landing blocked on verdict. NIM_5 released (fix terminal closed after no-follow-up check).
 - Task P5: complete (commits 5f72fd6..0164462 via cherry-picks 5cfa115+2b85c26; re-review Spec PASS + Quality PASS — 30/30 specs pinned, isFloating flags pipx/uvx/npx/go floating forms, mcp-scan@0.4.3 on PyPI, pipx pin syntax smoke exit 0; merged-tree gate 6 files/54 passed, lint clean). Cleanup: pkt5/pkt5v worktrees+branches removed, NIM_6+NIM_5 released.
 - Task P6 (docs sync) dispatched: task_5558551fdaee ctx_a5b8193307c4 (pkt6, NIM_7 lock) against landed flag-aware CLI.
+- Task P6: complete (commits 6fcc463..848865b via cherry-pick bb76a47; verifier Spec PASS + Quality PASS; parked Minor: --offline not fully fail-closed — Tier-3 fallback ignores offline without --no-allow-npx, pre-existing). Cleanup: pkt6/pkt6v removed, NIM_7+NIM_1 released.
+- Lead dist rebuild: 607052a (npm run build; probes: bare overview exit0, --strict NO-GO exit1, agent schema JSON, sarif exit1).
+- Final whole-branch review dispatched: task_28248375f348 ctx_441784db7d97 (pktF, NIM_2 lock) at 607052a.
 - Task P6: implemented (commit bb76a47 on brusnyak/pkt6; lead spot-check claims vs hasGateFlags/forceScan + diff --check clean) — blackbox verification pkt6v ctx_b858a10a0e75 (NIM_1 lock) dispatched; landing blocked on verdict. NIM_7 released (settled terminal closed after no-follow-up check).
 
 - P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verify pkt5v ctx_e520a943ba3a (NIM_6)

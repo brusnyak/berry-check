@@ -76,7 +76,7 @@ Deleted old `src/overview.ts`.
 - P1 verifier FAIL (bare --baseline false-green) → fix loop round 1 ctx_c90b6ee1579a in pkt1 (NIM_1).
 - P5 verifier FAIL (fallbackCommands pipx unpinned/untested; npxCommand+osv sha PASS) → fix loop round 1 implemented 2b85c26 (lead gate 13 passed) — scoped re-review ctx_0aee2036a276 (NIM_6). NIM_5 released.
 - P1 LANDED 8d5c637 (re-review PASS/PASS; merged gate 41 passed; pkt1/pkt1v cleaned, NIM_3/NIM_1 free).
-- P5 LANDED 0164462 (re-review PASS/PASS; merged gate 54 passed; pkt5/pkt5v cleaned, NIM_5/NIM_6 free). P6 implemented bb76a47 — verifier ctx_b858a10a0e75 (NIM_1) dispatched; NIM_7 released. Queue: P6 land → final whole-branch review → dist rebuild → cleanup close-out + ticket. Remains: pkt6, pkt6v worktrees. Key-in-use: LiteLLM gateway DOWN (load.py blind) — argv sha256 fingerprint + .fleet locks enforce; Nina session's pi procs are other agents', untouched.
+- P5 LANDED 0164462 (re-review PASS/PASS; merged gate 54 passed; pkt5/pkt5v cleaned, NIM_5/NIM_6 free). P6 LANDED 848865b (verifier PASS/PASS; parked Minor: --offline not fully fail-closed, pre-existing). Dist rebuilt 607052a (lead probes all correct). Final whole-branch review in flight ctx_441784db7d97 (pktF, NIM_2). Queue: final PASS → cleanup close-out (release NIM_2, remove pktF, trash temps, cleanup script, ticket log) → done. Remains: pktF worktree only. Key-in-use: LiteLLM gateway DOWN (load.py blind) — argv sha256 fingerprint + .fleet locks enforce; Nina session's pi procs are other agents', untouched.
 
 ## REMAINING
 
