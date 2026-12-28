@@ -39,6 +39,7 @@ never rm -r, report removed/remains, ticket-log at close-out.
 - Task P3: complete (commits 1c76f2b..e73cb4f via cherry-pick a61273a; verifier Spec PASS + Quality PASS, no findings; merged-tree gate agent+config+marketing 6 passed, lint clean). Cleanup: pkt3/pkt3v worktrees+branches removed, NIM_6 released then re-acquired by pkt5v.
 - Task P5-verifier relaunched: ctx_e520a943ba3a (NIM_6 lock, pkt5v, review package regenerated post-reboot) — previous verifier died in reboot incident.
 
-## In flight
+- Task P1 review: FAIL (verifier ctx_f794db3875d6 — Spec FAIL, Quality FAIL; bare --baseline false-green: hasGateFlags checks writeBaselinePath only, src/cli.ts:377-388; probes b/c/d conformed). Fix loop round 1: new task_0405dcfee921 dispatch ctx_c90b6ee1579a (pkt1, NIM_1 lock) — add baselinePath to hasGateFlags + routing test case. Re-review by fresh verifier after fix diff. NIM_3 released (pkt1v terminal closed after verdict).
+
 - P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verify pkt5v ctx_e520a943ba3a (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
