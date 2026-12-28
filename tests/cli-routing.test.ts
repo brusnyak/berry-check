@@ -50,6 +50,7 @@ const CASES: Case[] = [
   { name: '--fix-plan', argv: ['--fix-plan'], route: 'scan', target: 'tmp', opts: { fixPlan: true } },
   { name: '--audit-pack', argv: ['--audit-pack'], route: 'scan', target: 'tmp', opts: { auditPack: true } },
   { name: '--write-baseline', argv: ['--write-baseline'], route: 'scan', target: 'tmp', opts: { writeBaselinePath: '.berrycheck-baseline.json' } },
+  { name: '--baseline', argv: ['--baseline'], route: 'scan', target: 'tmp', opts: { baselinePath: '.berrycheck-baseline.json' } },
   { name: '--format sarif', argv: ['--format', 'sarif'], route: 'scan', target: 'tmp', opts: { format: 'sarif' } },
   { name: '--format markdown', argv: ['--format', 'markdown'], route: 'scan', target: 'tmp', opts: { format: 'markdown' } },
   { name: '--diff --format json', argv: ['--diff', '--format', 'json'], route: 'scan', target: 'tmp', opts: { scope: 'diff', format: 'json' } },
@@ -123,6 +124,7 @@ describe('parseArgs flag sets', () => {
       o.fixPlan === true ||
       o.auditPack === true ||
       o.writeBaselinePath !== undefined ||
+      o.baselinePath !== undefined ||
       (o.adapters ?? []).length > 0 ||
       (o.categories ?? []).length > 0 ||
       o.__failOnSet === true;

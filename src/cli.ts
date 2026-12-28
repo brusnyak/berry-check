@@ -382,6 +382,7 @@ function hasGateFlags(options: ParsedCliOptions): boolean {
     options.fixPlan === true ||
     options.auditPack === true ||
     options.writeBaselinePath !== undefined ||
+    options.baselinePath !== undefined ||
     (options.adapters ?? []).length > 0 ||
     (options.categories ?? []).length > 0 ||
     options.__failOnSet === true
