@@ -40,6 +40,7 @@ never rm -r, report removed/remains, ticket-log at close-out.
 - Task P5-verifier relaunched: ctx_e520a943ba3a (NIM_6 lock, pkt5v, review package regenerated post-reboot) — previous verifier died in reboot incident.
 
 - Task P1 review: FAIL (verifier ctx_f794db3875d6 — Spec FAIL, Quality FAIL; bare --baseline false-green: hasGateFlags checks writeBaselinePath only, src/cli.ts:377-388; probes b/c/d conformed). Fix loop round 1: new task_0405dcfee921 dispatch ctx_c90b6ee1579a (pkt1, NIM_1 lock) — add baselinePath to hasGateFlags + routing test case. Re-review by fresh verifier after fix diff. NIM_3 released (pkt1v terminal closed after verdict).
+- Task P5 review: FAIL (verifier ctx_e520a943ba3a — npxCommand pins + osv sha256 PASS, versions spot-verified upstream; Spec FAIL: fallbackCommands pipx/uvx specs at catalog.ts:45,63,182,267,285,319,354 unpinned + test misses pipx/fallbackCommands. Quality PASS otherwise.) Fix loop round 1: task_c8c36bfcd896 dispatch ctx_8071557fdde4 (pkt5, NIM_5 lock) — pin fallbackCommands in verified runner syntax + extend test. NIM_6 released (verifier terminal closed after no-follow-up-activity check).
 
 - P1-verify pkt1v ctx_f794db3875d6 (NIM_3) · P5-verify pkt5v ctx_e520a943ba3a (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
