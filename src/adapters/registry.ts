@@ -642,7 +642,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     emitsCategories: ['Security & Secrets'],
     installHint: 'Install gitleaks (`brew install gitleaks` or `go install github.com/gitleaks/gitleaks/v8@latest`)',
     isApplicable: () => true,
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter('gitleaks');
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
@@ -1646,7 +1646,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       graph.allFiles.some((f) =>
         /package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
       ),
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter('osv-scanner');
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
@@ -3804,6 +3804,42 @@ export async function runExternalAdapters(
         ran: false,
         skippedReason: reason,
       });
+    }
+  }
+
+  // --offline fail-closed: required adapters (gitleaks, osv-scanner for lockfile repos)
+  // must be available or the scan hard-fails. This prevents silent supply-chain
+  // coverage gaps on air-gapped CI.
+  if (options?.offline) {
+    for (const adapter of ADAPTER_REGISTRY) {
+      if (!adapter.isRequired?.(graph)) continue;
+      const res = results.find((r) => r.adapterId === adapter.id);
+      const ran = res?.status.ran ?? false;
+      if (!ran) {
+        findings.push({
+          id: `REQUIRED-ADAPTER-MISSING-${adapter.id.toUpperCase()}`,
+          ruleId: `required-adapter:${adapter.id}`,
+          title: `Required adapter "${adapter.id}" unavailable under --offline`,
+          description: `${adapter.name} is a required supply-chain adapter for this repo but could not be resolved or executed under --offline. Install it locally or disable --offline.`,
+          category: 'Security & Secrets',
+          severity: 'critical',
+          confidence: 1.0,
+          path: '.',
+          line: 1,
+          findingClass: `required-adapter-${adapter.id}`,
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: `Install ${adapter.name} locally (${adapter.installHint}) or run without --offline.`,
+        });
+        unverifiedChecks.push({
+          id: `UNV-REQUIRED-ADAPTER-${adapter.id.toUpperCase()}`,
+          check: `${adapter.name} (required under --offline)`,
+          category: standardizeCategory(adapter.category),
+          reason: `${adapter.name} is required but unavailable under --offline.`,
+          howToVerify: adapter.installHint,
+          source: `adapter:${adapter.id}`,
+        });
+      }
     }
   }
 
