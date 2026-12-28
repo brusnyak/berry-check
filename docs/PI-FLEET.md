@@ -4,11 +4,39 @@ Lead mode (`~/ai-context/rules/delegation.md`): one writer per worktree,
 max 2 writers at once, read-only reviewers beside them, lead re-runs every
 gate and drives the real CLI. Evidence base: `docs/AUDIT-REPRO-2026-12-28.md`
 (all rows reproduced live — workers do not re-litigate them).
-**Governing skill: `fleet-lead`** (active, `skill_mgr check` clean for it) —
-foundations land first, packets land one at a time through a merge queue
-(gate re-run on the merged result after each landing), workers never touch
-generated files (`dist/`, lockfiles) or merge; the lead regenerates hot
-files at merge time.
+**Governing protocol: Superpowers subagent-driven-development + ECC
+continuous-agent-loop + Anthropic verification-subagent pattern**, adapted
+to external Pi workers (a standalone `fleet-lead` skill fork was rejected
+by skill_mgr similarity gate vs `orchestration` — protocol lives here).
+Per packet: fresh implementer → **separate blackbox task reviewer**
+(fresh key, brief+report+diff-package file, Spec ✅/❌ and Quality ✅/❌
+verdicts, full suite + one negative probe) → fix loop capped at 3 rounds
+→ ledger line → merge-queue landing (gate re-run on merged tree).
+Foundations land first; workers never touch generated files (`dist/`,
+lockfiles) or merge; lead regenerates hot files at merge time.
+Recovery on repeated failure (ECC): freeze, reduce scope to the failing
+unit, replay with explicit acceptance criteria.
+
+## Cleanup (owner rule — integration, applies to every packet)
+
+Per `~/ai-context/rules/cleanup.md`, carried in every worker brief and
+checked by the lead at landing and close-out:
+
+1. Whoever starts something ends it in the same task: before reporting
+   done, stop your own processes/terminals/workers, remove your
+   worktrees/test branches/temp dirs with `~/.claude/scripts/trash`
+   (never `rm -r`).
+2. Temp files go in ONE `mktemp -d` folder per packet (lead specs and
+   review packages included) so removal is one trash operation.
+3. Leave running only what the owner asked to keep — named in the report
+   with how to stop it. Never stop/delete what you did not start; list
+   it and ask.
+4. Lead close-out (after final review lands): stop remaining fleet
+   workers via Orca, remove packet worktrees + merged branches, trash
+   the packet temp dir, run `~/ai-context/scripts/cleanup` (report
+   leftovers; `--apply` only for stale agent temp dirs), and log the
+   change with `~/.claude/scripts/ticket log`. Every packet report
+   lists what was removed and what remains.
 
 ## Step 0 — lead only, before any worker
 

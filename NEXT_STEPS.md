@@ -61,7 +61,9 @@ Deleted old `src/overview.ts`.
 - P2 DONE: lead reviewed diff (generator.ts only + test, scoped), re-ran Gate (overview-config 2 passed, lint clean), committed `1c76f2b` on brusnyak/pkt2, fast-forward merged into agent/ideal-state-p0.
 - Wave 2 launched: P3 task_e66495a36046 dispatch ctx_cb76248cc194 (pkt3, NIM_3), P4 task_81f566883414 dispatch ctx_b69062dcd6c5 (pkt4, NIM_4), both base 1c76f2b. P1 (pkt1) still running. Remaining: P5 (NIM_5), P6 (NIM_6, after merges), reviewer NIM_7; rebuild dist after all merges.
 - P4 DONE: lead reviewed diff (generator marketing/CI blocks only), re-ran Gate in pkt4 (marketing+config 5 passed, lint clean), committed a12ce01 on brusnyak/pkt4, cherry-picked as 90b6466; merged-tree gate re-run green. Worker-built dist/ and worker NEXT_STEPS note excluded per fleet-lead hot-files/lead-state rules.
-- P5 launched: task_0f0172565bd0 dispatch ctx_9faabbc445d5 (pkt5, NIM_5). Skill `fleet-lead` created+registered active via skill_mgr; governs landing order.
+- P5 launched: task_0f0172565bd0 dispatch ctx_9faabbc445d5 (pkt5, NIM_5).
+- Protocol upgraded (owner: use proven systems, not homemade): PI-FLEET now governs by Superpowers SDD + ECC continuous-agent-loop + Anthropic verification-subagent pattern — per-task blackbox reviewer (Spec+Quality verdicts), fix-loop cap, ledger (`docs/fleet/LEDGER.md`), ECC recovery. Standalone fleet-lead skill fork dropped (skill_mgr similarity gate vs orchestration). Cleanup rule (owner 2026-12-25) integrated into PI-FLEET: stop own workers/processes, one mktemp dir per packet, trash never rm -r, report removed/remains, ticket-log at close-out.
+- P4 blackbox re-verification dispatched: task_55c087a54852 ctx_3901908caee9 (pkt4v, NIM_6, read-only) — first packet under the adopted reviewer protocol.
 
 ## REMAINING
 

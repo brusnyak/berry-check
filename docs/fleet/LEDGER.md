@@ -1,0 +1,26 @@
+# SDD ledger — plan: docs/PI-FLEET.md (berry-check hardening packets P1–P6)
+
+Protocol: Superpowers subagent-driven-development + ECC continuous-agent-loop
++ Anthropic verification-subagent pattern, adapted to external Pi workers
+(see docs/PI-FLEET.md). Cleanup rule integrated there (owner rule
+2026-12-25): stop what you started, one mktemp dir per packet, trash
+never rm -r, report removed/remains, ticket-log at close-out.
+
+## Rulings
+- Ruling: standalone `fleet-lead` skill fork dropped — skill_mgr similarity
+  gate (0.38 ≥ 0.35 vs `orchestration`) unregistered it; protocol lives in
+  docs/PI-FLEET.md instead of a competing skill — cost if wrong: discoverability.
+- Ruling: Pi implementers run in parallel across packets (SDD's in-session
+  serial rule relaxed) — justified by one-worktree-per-packet isolation +
+  disjoint file ownership; lead landing stays serial (merge queue).
+- Ruling: per-task blackbox reviewer required from P4-verify onward;
+  P2 landed lead-only (diff review + gate re-run) before adoption —
+  retro-verified by the same protocol at final whole-branch review.
+
+## Completions
+- Task P2: complete (commits e06c6e4..1c76f2b, lead-reviewed, gate 2 passed + lint clean)
+- Task P4: complete (commits 553023a..90b6466, lead-reviewed, merged gate 5 passed + lint clean) — blackbox re-verification packet pkt4v dispatched ctx_3901908caee9 (NIM_6)
+
+## In flight
+- P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5 pkt5 ctx_9faabbc445d5 (NIM_5)
+- Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
