@@ -423,7 +423,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install hadolint',
-    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet — Phase 1 P2 adds SHA-256 pin like osv-scanner.',
   },
   {
     id: 'shellcheck',
@@ -440,7 +440,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install shellcheck || apt-get install shellcheck',
-    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet — Phase 1 P2 adds SHA-256 pin like osv-scanner.',
   },
   {
     id: 'oxlint',

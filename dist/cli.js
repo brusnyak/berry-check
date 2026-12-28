@@ -431,7 +431,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install hadolint",
-    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked)."
+    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet \u2014 Phase 1 P2 adds SHA-256 pin like osv-scanner."
   },
   {
     id: "shellcheck",
@@ -448,7 +448,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install shellcheck || apt-get install shellcheck",
-    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked)."
+    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet \u2014 Phase 1 P2 adds SHA-256 pin like osv-scanner."
   },
   {
     id: "oxlint",
@@ -3172,7 +3172,7 @@ var BINARY_PINS = {
       { os: "win32", arch: "x64", url: `${OPENGREP}/opengrep_windows_x86.zip`, sha256: "2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c" }
     ]
   },
-  osv: {
+  "osv-scanner": {
     id: "osv-scanner",
     name: "OSV-Scanner",
     version: "2.8.1",
@@ -6441,7 +6441,7 @@ async function runExternalAdapters(graph, config, options) {
           unverifiedChecks.push(...res.unverifiedChecks);
         } else if (res.status.applicable && !res.status.ran && res.status.available) {
           unverifiedChecks.push({
-            id: `UNV-ADAPTER-FAILED-${adapter.id.toUpperCase()}`,
+            id: `UNV-ADAPTER-${adapter.id.toUpperCase()}`,
             check: `${adapter.name} (${standardizeCategory(adapter.category)})`,
             category: standardizeCategory(adapter.category),
             reason: res.status.skippedReason ?? `${adapter.name} did not complete successfully.`,

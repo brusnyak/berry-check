@@ -3357,7 +3357,7 @@ export async function runExternalAdapters(
           unverifiedChecks.push(...res.unverifiedChecks);
         } else if (res.status.applicable && !res.status.ran && res.status.available) {
           unverifiedChecks.push({
-            id: `UNV-ADAPTER-FAILED-${adapter.id.toUpperCase()}`,
+            id: `UNV-ADAPTER-${adapter.id.toUpperCase()}`,
             check: `${adapter.name} (${standardizeCategory(adapter.category)})`,
             category: standardizeCategory(adapter.category),
             reason: res.status.skippedReason ?? `${adapter.name} did not complete successfully.`,

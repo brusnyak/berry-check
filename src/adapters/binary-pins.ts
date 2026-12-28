@@ -75,7 +75,7 @@ export const BINARY_PINS: Record<string, BinaryPin> = {
       { os: 'win32', arch: 'x64', url: `${OPENGREP}/opengrep_windows_x86.zip`, sha256: '2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c' },
     ],
   },
-  osv: {
+  'osv-scanner': {
     id: 'osv-scanner',
     name: 'OSV-Scanner',
     version: '2.8.1',
