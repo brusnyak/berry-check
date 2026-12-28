@@ -27,6 +27,8 @@ if [ "$over" = 1 ]; then say "HOLD 1-min load $load1 >= 2*cores ($cores)"; fail=
 # live berry Pi writers: pi procs whose cwd is under our Orca workspaces
 writers=0
 for pid in $(pgrep -f "pi --approve" 2>/dev/null); do
+  comm=$(ps -o comm= -p "$pid" 2>/dev/null | awk '{print $1}')
+  case "$comm" in */pi|pi) ;; *) continue ;; esac  # skip fnox/timeout wrappers (same argv text)
   cwd=$(lsof -p "$pid" -a -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
   case "$cwd" in *orca/workspaces/berry-check*) writers=$((writers+1)) ;; esac
 done

@@ -28,5 +28,8 @@ never rm -r, report removed/remains, ticket-log at close-out.
 
 - Ruling (enforcement): load/cleanup rules are code now — scripts/fleet-gate.sh (refuses: proven HOLD at uptime 9m, GO path tested), fleet-launch.sh (only launch path: gate → key lock → terminal), fleet-release.sh (refuses while key live). LiteLLM gateway DOWN at adoption time (load.py blind to direct-Pi); key collision via argv sha256 fingerprint + locks. Relaunches resume staggered under gate once uptime ≥15m.
 
-- P1 pkt1 ctx_b5fa4112fa50 (NIM_1) · P3 pkt3 ctx_cb76248cc194 (NIM_3) · P5-verify pkt5v ctx_07b922f862bb (NIM_6)
+- Enforcement proven live: gate refused 10× during settling (uptime<15m, one load spike 17.18), opened at 15m/load 8.0; wrapper double-count bug found+fixed (count comm=pi only). Relaunched under gate+locks: P1 ctx_f4f3aa8c6f83 (NIM_1), P3 ctx_5617fcaba9cb (NIM_3), resume briefs verified via worker-read. pkt5v HELD by writer-cap gate until a slot frees.
+
+## In flight
+- P1 pkt1 ctx_f4f3aa8c6f83 (NIM_1) · P3 pkt3 ctx_5617fcaba9cb (NIM_3) · P5-verifier relaunches when slot frees (NIM_6)
 - Queued: P6 docs (NIM_7 after verifier), final whole-branch review, dist rebuild, cleanup close-out.
