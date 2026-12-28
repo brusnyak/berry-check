@@ -48,18 +48,11 @@ How measured: (a) fresh clone → `npx berry-check .` works on first try with ex
 - **Core 2 (explicit overview):** `npx berry-check overview <target>` returns business + development + marketing sections. Pass test: run `npx berry-check overview .` on this repo and confirm it prints all three sections with real data.
 - Core must be proven before adding more commands or polish.
 
-## Hostile reviewer audit (updated 2026-12-28 — see docs/AUDIT-REPRO-2026-12-28.md)
-Verdict first: **Would I accept the current uncommitted change as shippable? No — but the direction is right.**
-Gaps (all reproduced live on seeded fixtures, 17/17):
-- Bare default is now `overview`, but gate flags (`--diff --strict --fail-on --format sarif --adapter`) are silently swallowed with exit 0 — every `init`-generated gate becomes a false-green. This is the #1 blocker now.
-- Overview ignores the target `.berrycheck.json` (`ignore[]` honoured by scan, not overview) — on this repo it flags `tests/**` its own config excludes.
-- Overview tool version is read from CWD `package.json` (reproduced: fixture version 9.9.9 reported as tool version).
-- Marketing invents a browser entrypoint from an empty `public/`; CI `steps` always `[]` (YAML read as JSON).
-- Overview `--format agent` is lossy prose (no risk paths, no `unverified`) while `scan --format agent` is structured JSON.
-- Zero-friction part is fixed structurally: `dist/` is git-tracked at HEAD and `bin` → `dist/cli.js`; published npm 0.3.0 still lacks `overview` until the next tag.
+## Hostile reviewer audit
+The pre-P1 gap claims were reproduced live on seeded fixtures and are documented at **[docs/AUDIT-REPRO-2026-12-28.md](AUDIT-REPRO-2026-12-28.md)** (17 claims, live runs against `dist/cli.js`); packet status, rulings, and verification gates live in **[docs/fleet/LEDGER.md](fleet/LEDGER.md)**. Stale claims from that pre-P1 audit are not repeated here — P1–P5 are landed on this base, and P6 syncs user docs to the flag-aware contract:
 
-Fixes ordered by value (fleet packets in docs/PI-FLEET.md):
-1. Flag-aware default: no flags → overview; any gate flag → scan (P1).
-2. Overview honours config + correct tool version (P2); structured agent JSON with `unverified` + `gate:"not-run"` (P3).
-3. Marketing/CI honesty (P4); pin all floating fallback specs (P5); docs sync (P6).
-4. Verify on fresh clone + real second project before release tag.
+- Flag-aware default: no flags → overview (exit 0); any gate flag (`--diff/--strict/--fail-on/--adapter/--category/--exec/--fix-plan/--audit-pack/--baseline/--write-baseline`) or `--format sarif|markdown` → scan semantics with gate exit code (docs/CLI.md, README.md).
+- Explicit `overview` is honored as overview even with gate flags; explicit `scan` is unchanged (src/cli.ts `parseArgs`/`hasGateFlags`/`forceScan`).
+- Stage commands: orient = bare/`overview`; inner loop = `check-files --format agent`; plan/roast; gate = `scan`; post-deploy = `probe` (VISION.md §2, docs/CLI.md).
+- `overview --format agent` = structured JSON schema `berrycheck/overview/1` with `gate:"not-run"` + `unverifiedChecks` (src/overview/formatters.ts).
+- Fallback specs pinned (docs/ADAPTERS.md delivery tiers; src/adapters catalog pins).

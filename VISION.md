@@ -187,7 +187,7 @@ npx berry-check roast <spec.md> --repro --oss-only
 
 ## 9. Multi-Language Companion, A to Z: What Runs, What Is Honest
 
-One command (`npx berry-check .`) detects the stack and runs only analyzers that can actually assess that language. Anything not assessed says so in `unverifiedChecks` — it never prints a false `clean`.
+`npx berry-check .` (no flags) prints the business / development / marketing overview and exits 0 — it does not run the governance gate. To detect the stack and run analyzers with a `GO` / `CONDITIONAL GO` / `NO-GO` verdict, use `npx berry-check scan .` or add any gate flag to the bare command. Anything not assessed says so in `unverifiedChecks` — it never prints a false `clean`.
 
 | Stack | Detected today | Runs natively / via adapters | Honest gap |
 |---|---|---|---|

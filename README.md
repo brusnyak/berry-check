@@ -13,7 +13,7 @@
 npx berry-check .
 ```
 
-That single command prints a business / development / marketing overview of the target. Add any gate flag (`--diff`, `--strict`, `--fail-on …`, `--format sarif`, `--adapter …`) — or say `scan` explicitly — to run the full governance gate instead: native analyzers plus verified external scanners, duplicates merged, honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
+That single command prints a business / development / marketing overview of the target and exits 0. Add any gate flag (`--diff`, `--strict`, `--fail-on`, `--adapter`, `--category`, `--exec`, `--fix-plan`, `--audit-pack`, `--baseline`, `--write-baseline`) or `--format sarif|markdown` — or say `scan` explicitly — to run the full governance gate instead with a gate exit code: native analyzers plus verified external scanners, duplicates merged, honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
 
 When you're ready to wire it into agents, git hooks, CI, and checklists:
 
@@ -27,7 +27,7 @@ See **[VISION.md](VISION.md)** for the 7-stage lifecycle, honest coverage limits
 
 ## About
 
-**BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get one unified verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) backed by real tool findings—never invented scores.
+**BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get an explicit business / development / marketing overview in seconds; add any gate flag (or say `scan`) to run the governance gate with a `GO` / `CONDITIONAL GO` / `NO-GO` verdict backed by real tool findings—never invented scores.
 
 It combines:
 - **Official `npx` & verified external scanners** (`oxlint`, `@biomejs/biome`, `tsc`, `lockfile-lint`, `secretlint`, `ai-shipcheck`, `pnpm-audit`, `npm-audit`, `gitleaks`, `opengrep`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `trivy`, `osv-scanner`, `cargo-audit`, `clippy`, `kubeconform`, `hadolint`, `shellcheck`, `clang-tidy`, `cppcheck`, `mcp-scan`, `agents-shipgate`, plus zero-binary `osv-native`).
@@ -37,6 +37,55 @@ It combines:
 ---
 
 ## Sample Output
+
+Bare command (`npx berry-check .`, no flags) prints the overview and exits 0:
+
+```text
+berry-check overview — /path/to/my-ai-saas
+Generated: 2026-12-28T12:00:00Z | Tool: berry-check 0.3.0
+
+Overall: SaaS billing + AI app; Stripe webhooks detected, MCP server present, no CI workflow found.
+
+📋 Business
+────────────────────────────────────────────────────────────────────────────
+  Monetization: Stripe subscriptions
+  Revenue exposure: high
+  Surfaces:
+    ● billing                           [elevated] webhook handler present
+    ● aiLlm                             [elevated] LLM routes detected
+    ● mcp                               [elevated] stdio MCP server
+    ○ auth                              [none] no auth middleware detected
+  Top risks:
+    - [high] berry:billing-missing-idempotency: Billing webhook handler lacks event-ID idempotency deduplication (server.ts:1)
+
+🛠️  Development
+────────────────────────────────────────────────────────────────────────────
+  Languages: typescript, python
+  Package managers: npm
+  Frameworks: express, fastapi
+  Tests: yes (pytest)
+  CI: no
+  Code quality: tsconfig=yes, lint=yes, build=yes, dist built=no
+  Git: branch=main, last commit=abc1234, uncommitted=yes
+  Dependencies: 48 total
+
+📣 Marketing / Positioning
+────────────────────────────────────────────────────────────────────────────
+  Discovery: npm, GitHub
+  Public entrypoint: no
+  CLI package: no
+  Dockerized: yes
+  README: yes
+  License: Apache-2.0
+
+💡 Recommendations
+────────────────────────────────────────────────────────────────────────────
+  - Add webhook idempotency guard before next release
+Strengths: clear surface detection
+Concerns: no CI workflow configured
+```
+
+Governance gate (`npx berry-check scan .`, or any gate flag / `--format sarif|markdown` on the bare command):
 
 ```text
    NO-GO   my-ai-saas  v0.1.5 · --full · 418 ms
@@ -121,10 +170,12 @@ BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer*
 ## Usage
 
 ```bash
-npx berry-check .                           # Overview: business / development / marketing (zero-friction default, no flags)
-npx berry-check scan .                      # Governance gate: GO / CONDITIONAL GO / NO-GO + exit code
-npx berry-check overview .                  # Explicit overview (same as bare default)
-npx berry-check . --diff --strict           # Any gate flag routes the bare command to scan semantics (flag-aware default, packet P1)
+npx berry-check .                           # Overview: business / development / marketing (zero-friction default, no flags, exit 0)
+npx berry-check scan .                      # Governance gate: GO / CONDITIONAL GO / NO-GO + exit code (explicit scan, unchanged)
+npx berry-check overview .                  # Explicit overview (honored as overview even with gate flags)
+npx berry-check . --diff --strict           # Any gate flag routes the bare command to scan semantics (gate exit code)
+npx berry-check . --format sarif            # --format sarif|markdown also routes the bare command to scan semantics
+npx berry-check overview . --strict         # Explicit `overview` stays overview; gate flags do not force scan on it
 npx berry-check . --diff                    # Scope scan to changed git files
 npx berry-check . --adapter gitleaks        # Run only specific adapter(s)
 npx berry-check . --category "Security & Secrets"  # Filter to a specific category
