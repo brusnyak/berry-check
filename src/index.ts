@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runExternalAdapters } from './adapters/registry.ts';
+import { runExternalAdapters, resolveAdapterExec, getTimeout, ADAPTER_REGISTRY } from './adapters/registry.ts';
 import { runNativeAnalyzers } from './analyzers/index.ts';
 import { generateAuditPack, runAiReview } from './auditPack.ts';
 import { loadConfig } from './config.ts';
@@ -15,7 +15,9 @@ import { deduplicateFindings, deduplicateUnverified } from './dedup.ts';
 import { evaluateGate } from './gate.ts';
 import { verifyPlanContract } from './plan.ts';
 import { applySuppressions, loadBaselineSet, writeBaselineFile } from './suppressions.ts';
-import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
+import type { BerryConfig, CapabilityGraph, CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
+
+import { execBinary } from './adapters/runner.ts';
 
 import { BERRYCHECK_VERSION } from './version.ts';
 export { BERRYCHECK_VERSION } from './version.ts';
@@ -32,6 +34,33 @@ function withGlobalTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
   });
+}
+
+/**
+ * Generate an SBOM for the target directory via Syft in the requested format
+ * (`cyclonedx-json` or `spdx-json`). Returns the raw SBOM document, or
+ * `undefined` when Syft cannot be resolved or executed (caller degrades
+ * gracefully — the scan itself is not failed by a missing SBOM generator).
+ */
+async function runSyftSbom(
+  graph: CapabilityGraph,
+  config: BerryConfig,
+  options: CliOptions,
+  format: string
+): Promise<string | undefined> {
+  const syft = ADAPTER_REGISTRY.find((a) => a.id === 'syft');
+  if (!syft) return undefined;
+  const { resolved } = await resolveAdapterExec(syft, graph, config, options);
+  if (!resolved) return undefined;
+  const timeout = getTimeout(syft, config);
+  const res = await execBinary(
+    resolved.command,
+    ['dir', graph.rootDir, '-o', format, '--file', '-'],
+    graph.rootDir,
+    timeout
+  );
+  if (res.timedOut || res.spawnError || !res.stdout.trim()) return undefined;
+  return res.stdout.trim();
 }
 
 export * from './types.ts';
@@ -240,6 +269,14 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     }
   }
 
+  let sbomOutput: { format: string; output: string } | undefined;
+  if (options.sbom) {
+    const output = await runSyftSbom(graph, config, options, options.sbom);
+    if (output) {
+      sbomOutput = { format: options.sbom, output };
+    }
+  }
+
   const planConformance = verifyPlanContract(
     rootDir,
     filteredFindings,
@@ -279,6 +316,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       unverifiedCount: filteredUnverified.length,
       runtimeRemindersCount: filteredReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...(suppressedCount > 0 ? { suppressedCount } : {}),
     },
     findings: filteredFindings,
@@ -295,6 +333,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       : undefined,
     auditPackPath,
     aiReview,
+    ...(sbomOutput ? { sbom: sbomOutput } : {}),
   };
 }
 
@@ -462,6 +501,7 @@ export async function runCheckFiles(
       unverifiedCount: 0,
       runtimeRemindersCount: nativeRes.runtimeReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...(suppressedCount > 0 ? { suppressedCount } : {}),
     },
     findings,

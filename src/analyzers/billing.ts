@@ -128,7 +128,12 @@ export function analyzeBillingSurface(graph: CapabilityGraph): Finding[] {
       const hasSigVerify =
         hasSignatureVerification(content) ||
         hasDelegatedVerifiedHandler(file, content, graph, verifiedFiles);
-      if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
+      // Stripe signature verification requires the raw request body; a webhook
+      // that parses the body as JSON (or never preserves it via express.raw()
+      // / express.json({ verify })) cannot actually verify the signature at
+      // runtime, so it counts as unsigned even when constructEvent() is called.
+      const hasRawBody = /express\.raw\s*\(|verify\s*:|rawBody/i.test(content);
+      if ((!hasSigVerify || !hasRawBody) && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
         const line = findLineNumber(content, /app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post|post\(/i);
         findings.push({
           id: `BILL-001-${file}:${line}`,

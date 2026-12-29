@@ -34,10 +34,10 @@ jobs:
       - name: Build distribution (esbuild)
         run: npm run build
 
-      - name: Run BerryCheck ship gate (SARIF output)
+      - name: Run BerryCheck ship gate (SARIF output; blocking on >=high findings — dogfood rung 0, see VISION.md §11)
         id: berrycheck
         run: |
-          node dist/cli.js . --strict --oss-only --format sarif > /tmp/berrycheck.sarif || true
+          node dist/cli.js . --oss-only --fail-on high --format sarif > /tmp/berrycheck.sarif
           echo "sarif_path=/tmp/berrycheck.sarif" >> $GITHUB_OUTPUT
 
       - name: Upload SARIF to GitHub code-scanning

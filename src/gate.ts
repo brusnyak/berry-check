@@ -19,10 +19,28 @@ export interface GateOptions {
   nativeAssessedCategories?: string[];
 }
 
+/** Severity deductions for honest category scores (multiplied by confidence). */
+export const SEVERITY_DEDUCTION: Record<Severity, number> = {
+  critical: 20,
+  high: 12,
+  medium: 6,
+  low: 2,
+  warning: 1,
+};
+
+export function categoryScore(findings: Finding[]): number {
+  const deducted = findings.reduce(
+    (sum, f) => sum + SEVERITY_DEDUCTION[f.severity] * Math.max(0, Math.min(1, f.confidence || 1)),
+    0,
+  );
+  return Math.max(0, Math.min(100, Math.round(100 - deducted)));
+}
+
 /**
  * Evaluate the ship-gate verdict directly from real findings.
- * Category status (clean/findings/not assessed/n/a) is preserved as a
- * plain label; no invented SEVERITY_PENALTY or berry-assigned scores.
+ * Category score is 100 minus confidence-weighted severity deductions,
+ * floored at 0, and only for assessed categories (clean/findings);
+ * n/a and not-assessed stay null and are excluded from the overall mean.
  * Verdict derives only from real finding severities vs --fail-on.
  */
 export function evaluateGate(
@@ -35,11 +53,12 @@ export function evaluateGate(
   options: GateOptions = {}
 ): {
   verdict: Verdict;
-  exitCode: 0 | 1;
+  exitCode: 0 | 1 | 2;
   blockingCount: number;
   warningCount: number;
   bySeverity: Record<Severity, number>;
   categories: CategoryScore[];
+  overallScore: number | null;
 } {
   const threshold = SEVERITY_RANK[failOn];
   const bySeverity: Record<Severity, number> = {
@@ -164,7 +183,7 @@ export function evaluateGate(
 
     categories.push({
       category,
-      score: null,
+      score: categoryScore(catFindings),
       status: catFindings.length === 0 ? 'clean' : 'findings',
       findingsCount: catFindings.length,
       blockingCount: catBlocking,
@@ -173,9 +192,13 @@ export function evaluateGate(
   }
 
   let verdict: Verdict;
-  let exitCode: 0 | 1;
+  let exitCode: 0 | 1 | 2;
 
-  if (blockingCount > 0) {
+  if (graph.allFiles.length === 0) {
+    // Nothing to assess is not a pass. An empty target cannot GO.
+    verdict = 'ERROR';
+    exitCode = 2;
+  } else if (blockingCount > 0) {
     verdict = 'NO-GO';
     exitCode = 1;
   } else if (warningCount > 0 || unverifiedChecks.length > 0) {
@@ -186,6 +209,18 @@ export function evaluateGate(
     exitCode = 0;
   }
 
+  const scored = categories.filter((c) => c.score !== null);
+  let overallScore =
+    scored.length === 0
+      ? null
+      : Math.round(scored.reduce((s, c) => s + (c.score ?? 0), 0) / scored.length);
+  // A blocking defect must not be diluted by clean categories: cap the
+  // headline at the worst assessed category whenever anything blocks.
+  if (overallScore !== null && blockingCount > 0) {
+    overallScore = Math.min(overallScore, Math.min(...scored.map((c) => c.score ?? 100)));
+  }
+  if (graph.allFiles.length === 0) overallScore = null;
+
   return {
     verdict,
     exitCode,
@@ -193,5 +228,6 @@ export function evaluateGate(
     warningCount,
     bySeverity,
     categories,
+    overallScore,
   };
 }

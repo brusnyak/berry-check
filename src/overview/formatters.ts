@@ -13,7 +13,11 @@ import type {
   OverviewReport,
 } from './types.ts';
 
+import { ansiWrap, colorEnabled, compactLine, severityColor } from './ui.ts';
+import { berryDisplayCommand } from '../command.ts';
+
 const sep = '──────────────────────────────────────────────────────────────';
+export { compactLine };
 
 /** Map a native business ruleId to the overview surface label it belongs to. */
 function surfaceForRisk(ruleId: string): string | undefined {
@@ -35,38 +39,48 @@ function toAgentRisk(f: BusinessRisk): OverviewAgentRisk {
   };
 }
 
-export function formatOverviewText(report: OverviewReport): string {
+export function formatOverviewText(report: OverviewReport, opts: { compact?: boolean } = {}): string {
+  if (opts.compact || process.env.BERRYCHECK_COMPACT === '1') return compactLine(report);
+  const color = colorEnabled();
   const lines: string[] = [];
+  const name = report.targetDir.split('/').filter(Boolean).pop() ?? report.targetDir;
+  const detected: string[] = [
+    ...report.development.frameworks,
+    ...report.development.languages,
+    report.development.testInfrastructure.hasTests ? `tests: ${report.development.testInfrastructure.runners.join(', ') || 'present'}` : null,
+    report.development.ci.hasCI ? 'CI configured' : null,
+  ].filter(Boolean) as string[];
+  lines.push(`  ${ansiWrap('berry-check overview', '1', color)} — ${name}  ${ansiWrap(`v${report.version}`, '90', color)}`);
+  lines.push(`  Generated: ${report.timestamp}`);
+  if (detected.length) lines.push(`  Detected: ${detected.join(' · ')}`);
+  lines.push(`  ${report.overall.oneLiner}`);
+  lines.push('');
 
-  lines.push(`berry-check overview — ${report.targetDir}`);
-  lines.push(`Generated: ${report.timestamp} | Tool: berry-check ${report.version}`);
-  lines.push('');
-  lines.push(`Overall: ${report.overall.oneLiner}`);
-  lines.push('');
-
-  lines.push('📋 Business');
-  lines.push(sep);
-  lines.push(`  ${report.business.summary}`);
-  if (report.business.monetization.length) {
-    lines.push('  Monetization: ' + report.business.monetization.join('; '));
-  }
-  lines.push(`  Revenue exposure: ${report.business.revenueExposure}`);
-  lines.push('');
-  lines.push('  Surfaces:');
-  for (const s of report.business.surfaces) {
-    const mark = s.active ? '●' : '○';
-    lines.push(`    ${mark} ${s.name.padEnd(30)} [${s.riskLevel}] ${s.riskReason}`);
-  }
-  if (report.business.risks.length) {
-    lines.push('');
-    lines.push('  Top risks:');
-    for (const r of report.business.risks.slice(0, 6)) {
-      lines.push(`    - [${r.severity}] ${r.ruleId}: ${r.title} (${r.path}:${r.line})`);
+  const activeSurfaces = report.business.surfaces.filter((s) => s.active);
+  if (activeSurfaces.length) {
+    lines.push('Business');
+    lines.push(sep);
+    for (const s of activeSurfaces) {
+      lines.push(`  ● ${s.name.padEnd(12)} [${s.riskLevel}] ${s.riskReason}`);
     }
+    if (report.business.monetization.length) lines.push(`  Monetization: ${report.business.monetization.join('; ')}`);
+    lines.push(`  Revenue exposure: ${report.business.revenueExposure}`);
+    lines.push('');
   }
-  lines.push('');
 
-  lines.push('🛠️  Development');
+  if (report.business.risks.length) {
+    lines.push(`Findings (${report.business.risks.length})`);
+    lines.push(sep);
+    for (const r of report.business.risks.slice(0, 10)) {
+      lines.push(`  ${severityColor(r.severity, r.severity.toUpperCase().padEnd(8), color)} ${r.title}`);
+      lines.push(`      ${r.path}:${r.line}`);
+      if (r.remediation) lines.push(`      Fix: ${r.remediation}`);
+      lines.push(`      ${r.ruleId} · berry-check explain ${r.ruleId}`);
+    }
+    lines.push('');
+  }
+
+  lines.push('Development');
   lines.push(sep);
   lines.push(`  ${report.development.summary}`);
   lines.push(`  Languages: ${report.development.languages.join(', ') || 'none detected'}`);
@@ -75,42 +89,37 @@ export function formatOverviewText(report: OverviewReport): string {
   lines.push(`  Tests: ${report.development.testInfrastructure.hasTests ? 'yes' : 'no'} (${report.development.testInfrastructure.runners.join(', ') || 'none'})`);
   lines.push(`  CI: ${report.development.ci.hasCI ? 'yes (' + report.development.ci.workflowFiles.join(', ') + ')' : 'no'}`);
   lines.push(`  Code quality: tsconfig=${report.development.codeQuality.tsconfig ? 'yes' : 'no'}, lint=${report.development.codeQuality.lintConfig ? 'yes' : 'no'}, build=${report.development.codeQuality.buildScript ? 'yes' : 'no'}, dist built=${report.development.codeQuality.distBuilt ? 'yes' : 'no'}`);
-  lines.push(`  Git: branch=${report.development.git.branch ?? 'unknown'}, last commit=${report.development.git.lastCommit ?? 'none'}, uncommitted=${report.development.git.uncommittedChanges ? 'yes' : 'no'}`);
   lines.push(`  Dependencies: ${report.development.dependencies.count} total`);
-  if (report.development.dependencies.notable.length) {
-    lines.push(`  Notable: ${report.development.dependencies.notable.join('; ')}`);
-  }
+  if (report.development.dependencies.notable.length) lines.push(`  Notable: ${report.development.dependencies.notable.join('; ')}`);
   lines.push('');
 
-  lines.push('📣 Marketing / Positioning');
+  // Marketing: only actionable facts, omit the empty-noise matrix.
+  const gaps: string[] = [];
+  if (!report.marketing.readme) gaps.push('README missing');
+  if (report.marketing.license === 'none') gaps.push('license missing');
+  if (!report.marketing.docsPresence.changelog) gaps.push('CHANGELOG.md missing');
+  if (!report.marketing.docsPresence.security) gaps.push('SECURITY.md missing');
+  lines.push('Marketing / Positioning');
   lines.push(sep);
   lines.push(`  ${report.marketing.summary}`);
+  if (report.marketing.publicEntrypoint) lines.push('  Public entrypoint: yes');
+  if (report.marketing.cliPackage) lines.push('  CLI package: yes');
+  if (report.marketing.dockerized) lines.push('  Dockerized: yes');
   lines.push(`  Discovery: ${report.marketing.discovery.join('; ')}`);
-  lines.push(`  Public entrypoint: ${report.marketing.publicEntrypoint ? 'yes' : 'no'}`);
-  lines.push(`  CLI package: ${report.marketing.cliPackage ? 'yes' : 'no'}`);
-  lines.push(`  Dockerized: ${report.marketing.dockerized ? 'yes' : 'no'}`);
-  lines.push(`  README: ${report.marketing.readme ? 'yes' : 'no'}`);
-  lines.push(`  License: ${report.marketing.license}`);
-  lines.push(`  Metadata: repository=${report.marketing.metadataCompleteness.repository ? 'yes' : 'no'}, homepage=${report.marketing.metadataCompleteness.homepage ? 'yes' : 'no'}, bugs=${report.marketing.metadataCompleteness.bugs ? 'yes' : 'no'}, license=${report.marketing.metadataCompleteness.license ? 'yes' : 'no'}`);
-  lines.push(`  Docs: changelog=${report.marketing.docsPresence.changelog ? 'yes' : 'no'}, contributing=${report.marketing.docsPresence.contributing ? 'yes' : 'no'}, security=${report.marketing.docsPresence.security ? 'yes' : 'no'}`);
-  lines.push(`  Web: robots.txt=${report.marketing.webSignals.robotsTxt ? 'yes' : 'no'}, sitemap=${report.marketing.webSignals.sitemap ? 'yes' : 'no'}`);
-  lines.push(`  Analytics: ${report.marketing.analyticsPresence ? 'present' : 'not assessed (static only)'}`);
+  if (gaps.length) lines.push(`  Gaps: ${gaps.join(' · ')}`);
   lines.push('');
 
-  lines.push('💡 Recommendations');
-  lines.push(sep);
   if (report.overall.recommendations.length) {
-    for (const r of report.overall.recommendations) {
-      lines.push(`  - ${r}`);
-    }
-  } else {
-    lines.push('  No major concerns. Ship it.');
+    lines.push('Next steps');
+    lines.push(sep);
+    for (const r of report.overall.recommendations.slice(0, 6)) lines.push(`  - ${r}`);
+    lines.push('');
   }
+  if (report.overall.strengths.length) lines.push(`Strengths: ${report.overall.strengths.join('; ')}`);
+  if (report.overall.concerns.length) lines.push(`Concerns: ${report.overall.concerns.join('; ')}`);
   lines.push('');
-  lines.push(`Strengths: ${report.overall.strengths.join('; ') || 'none'}`);
-  lines.push(`Concerns: ${report.overall.concerns.join('; ') || 'none'}`);
-  lines.push('');
-
+  lines.push(`  Tip: ${ansiWrap(`${berryDisplayCommand()} .`, '36', color)} runs the full scan/gate (findings + verdict); overview is the fast native summary.`);
+  lines.push(`  Static analysis — not a security certification.`);
   return lines.join('\n');
 }
 
@@ -181,7 +190,7 @@ export function formatOverviewAgent(report: OverviewReport): string {
         check: 'gate',
         reason: 'external adapters and gate verdict require scan',
         howToVerify:
-          'Run `npx berry-check scan <target-dir> --format agent` for external-adapter results and the gate verdict.',
+          `Run \`${berryDisplayCommand()} scan <target-dir> --format agent\` for external-adapter results and the gate verdict.`,
         source: 'berry-check',
       },
     ],

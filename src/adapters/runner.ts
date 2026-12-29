@@ -59,11 +59,17 @@ export interface ResolveFallbackOptions {
  * `--no-allow-npx` disables them explicitly.
  */
 export function fallbackAllowed(
-  options: { allowNpx?: boolean; offline?: boolean },
+  options: { allowNpx?: boolean; allowNpxExplicit?: boolean; offline?: boolean },
   config: { allowNpx?: boolean }
 ): boolean {
   if (options.offline) return false;
-  return options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+  // Explicit CLI flag wins; then project config (.berrycheck.json allowNpx);
+  // then the enterprise no-npx environment switch; then the CLI default.
+  // (Previously CLI default `true` silently overrode config `false`.)
+  if (options.allowNpxExplicit) return options.allowNpx !== false;
+  if (options.allowNpx === false || config.allowNpx === false) return false;
+  if (process.env.BERRYCHECK_NO_NPX === '1' || process.env.BERRYCHECK_ALLOW_NPX === '0') return false;
+  return Boolean(options.allowNpx || config.allowNpx);
 }
 
 function findLocalBinary(binary: string, rootDir: string): string | null {

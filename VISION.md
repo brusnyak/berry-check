@@ -224,3 +224,22 @@ node dist/cli.js . --strict --oss-only --format sarif   # pre-ship gate
 node dist/cli.js <other-repo> --format json             # verify on a real second repo
 npm pack --dry-run                                      # verify shipped contents
 ```
+
+---
+
+## 11. Enforcement & Adoption Ladder — the Ideal Path (2026-12-29)
+
+Today nothing *enforces* berry-check anywhere: every run is opt-in, so the gate only protects repos whose owners already care. The ideal state is a ladder where each rung raises the cost of bypassing, without the tool pretending it can flip repo settings itself:
+
+| Rung | Mechanism | Bypass cost | Status |
+|---|---|---|---|
+| 0. Dogfood | This repo's own CI gate blocks on findings (`berrycheck.yml`, no `|| true` swallowing) | None — example only | Live |
+| 1. Local hook | `berry-check init --hooks` pre-commit gate on changed files | `--no-verify` | Live |
+| 2. Advisory CI | `init --ci` SHA-pinned workflow + SARIF upload to code scanning | Ignore the PR annotation | Live |
+| 3. Required check | Branch protection: require status check **"BerryCheck ship gate"** on `main` (Settings → Branches → Add rule; this step is repo-admin-only by design) | Admin override | Documented below |
+| 4. Committed policy | `.berrycheck.json` with `failOn`, `strict`, `allowNpx: false` reviewed like code; `--baseline` ratchet so findings can only shrink | PR review of the policy file itself | Live |
+| 5. Org platform | Internal registry pinned install (`npm i -D berry-check@x.y.z`), CI image/container with adapters preinstalled, reusable workflow, Renovate-pin bumps | Leaving the org template | Roadmap |
+
+**Ideal path to v0.5+:** (1) ship a reusable GitHub Action (`action.yml`) so rung 2→3 is a 5-line adoption; (2) publish a container image with pinned adapter binaries for air-gapped estates (the `npm ci --omit=dev` + `--offline` path in README is today's answer); (3) migrate npm publish from `NPM_TOKEN` to Trusted Publishing/OIDC + `--provenance` (§7); (4) keep the upstream `optionalDependencies` RFC (§7) as the long-term fix for pinned scanner binaries; (5) agent-facing enforcement: MCP server + `init --agent` templates so coding agents run the gate before proposing a ship, with `--diff` scope keeping the inner loop fast.
+
+**Non-goals:** berry-check will not phone home for adoption telemetry, will not flip branch-protection settings via API token, and will not block releases by itself — enforcement lives in the host repo's platform settings, the tool just makes the check exist, be fast, and be honest when it cannot run (`unverified`, never fake `clean`).

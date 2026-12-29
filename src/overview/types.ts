@@ -87,7 +87,9 @@ export interface MarketingOverview {
     sitemap: boolean;
     htmlEntrypoint: boolean;
   };
-  analyticsPresence: boolean;
+  // Heuristic/not-verified: the static overview cannot detect analytics
+  // instrumentation; only the (unbuilt) probe ring can verify it.
+  analyticsPresence: { present: boolean; verified: boolean };
 }
 
 export interface OverallAssessment {
@@ -163,7 +165,7 @@ export interface OverviewAgentMarketing {
   metadataCompleteness: MarketingOverview['metadataCompleteness'];
   docsPresence: MarketingOverview['docsPresence'];
   webSignals: MarketingOverview['webSignals'];
-  analyticsPresence: boolean;
+  analyticsPresence: MarketingOverview['analyticsPresence'];
 }
 
 export interface OverviewAgentOverall {

@@ -69,6 +69,9 @@ Usage:
 
 Options:
   --full                   Scan entire repository (default)
+  --fast                   Fast native-only overview summary instead of full scan (alias: overview <path>)
+  --overview               Alias for --fast
+  --compact                Single-line pretty output (overview); scan pretty stays structured
   --diff                   Scope analysis to changed git files
   --fail-on <severity>     Blocking threshold: critical | high | medium | low (default: high)
   --format <format>        Output format: pretty | json | markdown | sarif | agent (default: pretty)
@@ -76,9 +79,12 @@ Options:
   --exec                   Allow code-executing / network-probing adapters (pytest, promptfoo, garak)
   --allow-npx              Auto-run missing adapters via npx / uvx / pipx / go run (default: on)
   --no-allow-npx           Disable auto-run of missing adapters via fallback runners
+                           (enterprise no-npx: also BERRYCHECK_NO_NPX=1, BERRYCHECK_ALLOW_NPX=0,
+                            or "allowNpx": false in .berrycheck.json; --offline implies this)
   --oss-only               Exclude source-available adapters (Semgrep Rules v1.0, Bearer ELv2)
   --checkly                With probe: push generated Checkly check config to Checkly (requires CHECKLY_API_KEY)
   --fix-plan               Emit a remediation fix plan grouped by root cause with PR body template
+  --sbom <format>          Emit an SBOM via Syft: cyclonedx-json or spdx-json
   --opengrep-config <ref>  Explicit Opengrep ruleset path or registry pack
   --audit-pack [dir]       Emit bounded offline bundle in .berrycheck/ (or custom dir)
   --ai-review              Opt-in Gemini review of the audit pack (requires GEMINI_API_KEY)
@@ -107,7 +113,7 @@ Exit Codes:
 
 export function parseArgs(argv: string[]): CliOptions {
   const args = [...argv];
-  let command: CliOptions['command'] = 'overview';
+  let command: CliOptions['command'] = 'scan';
   let commandGiven = false;
   let targetDir = '.';
   let failOnExplicit = false;
@@ -119,7 +125,8 @@ export function parseArgs(argv: string[]): CliOptions {
   let format: OutputFormat = 'pretty';
   let strict = false;
   let exec = false;
-  let allowNpx = true;
+  let allowNpx = !(process.env.BERRYCHECK_NO_NPX === '1' || process.env.BERRYCHECK_ALLOW_NPX === '0');
+  let allowNpxExplicit = false;
   let ossOnly = false;
   let auditPack = false;
   let auditPackDir = '.berrycheck';
@@ -140,7 +147,10 @@ export function parseArgs(argv: string[]): CliOptions {
   let probeUrl: string | undefined;
   let checkly = false;
   let fixPlan = false;
+  let sbom: string | undefined;
   let overview: string | undefined;
+  let fast = false;
+  let compact = false;
   const checkFiles: string[] = [];
   let adapters: string[] = [];
   let categories: string[] = [];
@@ -158,6 +168,7 @@ export function parseArgs(argv: string[]): CliOptions {
     strict,
     exec,
     allowNpx,
+    allowNpxExplicit,
     ossOnly,
     auditPack,
     auditPackDir,
@@ -178,7 +189,9 @@ export function parseArgs(argv: string[]): CliOptions {
     probeUrl,
     checkly,
     fixPlan,
+    sbom,
     overview,
+    compact,
     adapters,
     categories,
   });
@@ -262,7 +275,11 @@ export function parseArgs(argv: string[]): CliOptions {
       command = 'version';
       break;
     }
-    if (arg === '--diff') {
+    if (arg === '--fast' || arg === '--overview') {
+      fast = true;
+    } else if (arg === '--compact') {
+      compact = true;
+    } else if (arg === '--diff') {
       scope = 'diff';
     } else if (arg === '--full') {
       scope = 'full';
@@ -272,8 +289,10 @@ export function parseArgs(argv: string[]): CliOptions {
       exec = true;
     } else if (arg === '--allow-npx') {
       allowNpx = true;
+      allowNpxExplicit = true;
     } else if (arg === '--no-allow-npx') {
       allowNpx = false;
+      allowNpxExplicit = true;
     } else if (arg === '--oss-only') {
       ossOnly = true;
     } else if (arg === '--opengrep-config') {
@@ -341,6 +360,12 @@ export function parseArgs(argv: string[]): CliOptions {
       checkly = true;
     } else if (arg === '--fix-plan') {
       fixPlan = true;
+    } else if (arg === '--sbom') {
+      const val = args[++idx];
+      if (!val || !['cyclonedx-json', 'spdx-json'].includes(val)) {
+        throw new Error(`Invalid --sbom value "${val ?? ''}". Expected cyclonedx-json|spdx-json.`);
+      }
+      sbom = val;
     } else if (arg === '--hooks') {
       initHooks = true;
     } else if (arg === '--ci') {
@@ -367,27 +392,13 @@ export function parseArgs(argv: string[]): CliOptions {
     }
   }
 
+  if (fast && !commandGiven) command = 'overview';
   const opts = baseOpts() as ParsedCliOptions;
   opts.__commandGiven = commandGiven;
   opts.__failOnSet = failOnExplicit;
   return opts;
 }
 
-/** Gate flags that turn the default (overview) command into a scan with a gate exit code. */
-function hasGateFlags(options: ParsedCliOptions): boolean {
-  return (
-    options.scope === 'diff' ||
-    options.strict === true ||
-    options.exec === true ||
-    options.fixPlan === true ||
-    options.auditPack === true ||
-    options.writeBaselinePath !== undefined ||
-    options.baselinePath !== undefined ||
-    (options.adapters ?? []).length > 0 ||
-    (options.categories ?? []).length > 0 ||
-    options.__failOnSet === true
-  );
-}
 
 async function main(): Promise<void> {
   let options: CliOptions;
@@ -522,19 +533,13 @@ async function main(): Promise<void> {
       process.exit(report.exitCode);
     }
 
-    // Flag-aware default command: a bare `berry-check <target>` prints the
-    // overview (exit 0), but any gate flag or a sarif/markdown format routes
-    // to scan semantics with the gate exit code -- never a false-green
-    // overview. An explicit `overview` subcommand is honored as-is.
-    const parsed = options as unknown as ParsedCliOptions;
-    const isDefaultOverview = options.command === 'overview' && !parsed.__commandGiven;
-    const forceScan =
-      isDefaultOverview &&
-      (hasGateFlags(parsed) ||
-        options.format === 'sarif' ||
-        options.format === 'markdown');
+    // Default command is the full scan/gate (findings + score + verdict +
+    // exit code). Explicit `overview` or `--fast`/`--overview` is the fast
+    // native-only summary. Gate flags/formats no longer gate routing: bare
+    // `berry-check <dir>` is always scan.
+    const wantOverview = options.command === 'overview';
 
-    if (options.command === 'overview' && !forceScan) {
+    if (wantOverview) {
       const report = await generateOverview(options);
       if (!options.quiet) {
         if (options.format === 'json') {
@@ -542,7 +547,7 @@ async function main(): Promise<void> {
         } else if (options.format === 'agent') {
           console.log(formatOverviewAgent(report));
         } else {
-          console.log(formatOverviewText(report));
+          console.log(formatOverviewText(report, { compact: options.compact === true }));
         }
       }
       process.exit(0);
@@ -553,7 +558,9 @@ async function main(): Promise<void> {
         ? await runCheckFiles(resolvedTarget, options.checkFiles ?? [], options)
         : await runScan(options);
     if (!options.quiet) {
-      if (options.format === 'agent') {
+      if (options.sbom !== undefined) {
+        console.log(report.sbom?.output ?? '');
+      } else if (options.format === 'agent') {
         console.log(formatAgentReport(report));
       } else if (options.format === 'json') {
         console.log(formatJsonReport(report));
@@ -562,11 +569,11 @@ async function main(): Promise<void> {
       } else if (options.format === 'sarif') {
         console.log(formatSarifReport(report));
       } else {
-        console.log(formatPrettyReport(report));
+        console.log(options.compact ? `${report.verdict} ${report.summary.overallScore ?? 'n/a'}/100 · ${report.summary.totalFindings} findings · ${new Date().toISOString()} · berry-check ${report.version}` : formatPrettyReport(report));
       }
     }
 
-    if (options.fixPlan && !options.quiet) {
+    if (options.fixPlan && !options.quiet && options.format !== 'json') {
       const plan = generateFixPlan(report);
       console.log(formatFixPlanText(plan));
     }

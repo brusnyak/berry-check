@@ -121,4 +121,42 @@ describe('overview marketing honesty', () => {
     expect(report.development.ci.steps).toContain('actions/checkout@v4');
     expect(report.development.ci.steps).toContain('npm test');
   });
+
+  it('ci.steps lists steps from YAML - name: then indented run:/uses: (A5 continuation style)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'berry-check-a5c-'));
+    tmpDirs.push(dir);
+    fs.writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name: 'ci-fixture-cont', version: '1.0.0' }),
+    );
+    fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+    write(
+      '.github/workflows/ci.yml',
+      [
+        'name: CI',
+        'on:',
+        '  push:',
+        '    branches: [main]',
+        'jobs:',
+        '  test:',
+        '    runs-on: ubuntu-latest',
+        '    steps:',
+        '      - name: Install deps',
+        '        run: npm ci',
+        '      - name: Checkout',
+        '        uses: actions/checkout@v4',
+        '      - name: Run tests',
+        '        run: npm test',
+      ].join('\n'),
+      dir,
+    );
+    const report = await generateOverview(overviewOptions(dir));
+    expect(report.development.ci.hasCI).toBe(true);
+    expect(report.development.ci.workflowFiles).toContain(
+      '.github/workflows/ci.yml',
+    );
+    expect(report.development.ci.steps).toContain('npm ci');
+    expect(report.development.ci.steps).toContain('actions/checkout@v4');
+    expect(report.development.ci.steps).toContain('npm test');
+  });
 });

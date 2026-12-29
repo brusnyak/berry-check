@@ -321,5 +321,53 @@ export function analyzeOperationsAndCompliance(graph: CapabilityGraph): Finding[
     }
   }
 
+  // 6. SQL injection via template-literal query interpolation
+  // Interpolating request input directly into a SQL string (e.g. `db.query(`... ${req.params.id} \``))
+  // enables SQL injection. Parameterized queries ($1 / ? with a values array) are safe.
+  const sqlCodeFiles = graph.targetFiles.filter((f) =>
+    /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(f)
+  );
+  const SQL_QUERY_CALL_RE = /\b(?:db|pool|conn|client|sequelize|knex|prisma|sqlite)\.(?:query|execute|raw|\$queryRaw|\$executeRaw)\s*\(/i;
+  const SQL_TEMPLATE_INTERPOLATION_RE =
+    /`[^`]*\$\{[^}]*req\.(?:params|body|query)\.[^}]*\}[^`]*`/;
+  for (const rel of sqlCodeFiles) {
+    const content = readCachedText(graph, rel);
+    if (!content) continue;
+    const lines = content.split(/\r?\n/);
+    let inBlockComment = false;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmedStart = lines[i].trimStart();
+      // Never flag comments (incl. docs describing this very pattern).
+      if (inBlockComment) {
+        if (lines[i].includes('*/')) inBlockComment = false;
+        continue;
+      }
+      if (trimmedStart.startsWith('//')) continue;
+      if (trimmedStart.startsWith('/*')) {
+        if (!trimmedStart.includes('*/')) inBlockComment = true;
+        continue;
+      }
+      if (trimmedStart.startsWith('*')) continue;
+      if (!SQL_QUERY_CALL_RE.test(lines[i])) continue;
+      if (!SQL_TEMPLATE_INTERPOLATION_RE.test(lines[i])) continue;
+      findings.push({
+        id: `SQLI-001-${rel}:${i + 1}`,
+        ruleId: 'berry:sql-injection',
+        title: 'SQL injection via interpolated template-literal query',
+        description: `Server code at ${rel}:${i + 1} builds a SQL query from a template literal interpolating untrusted request input, enabling SQL injection.`,
+        category: 'Database & Data Safety',
+        severity: 'critical',
+        confidence: 0.9,
+        path: rel,
+        line: i + 1,
+        snippet: lines[i].trim().slice(0, 160),
+        findingClass: 'sql-injection',
+        dedupKey: '',
+        detectedBy: ['berry-check'],
+        remediation: 'Use parameterized queries (e.g. $1 / ? placeholders with a separate values array) instead of interpolating request input into SQL strings.',
+      });
+    }
+  }
+
   return findings;
 }

@@ -569,6 +569,7 @@ export async function buildCapabilityGraph(
   if (hasPythonDep('fastapi')) frameworks.add('fastapi');
   if (hasPythonDep('django')) frameworks.add('django');
   if (hasPythonDep('flask')) frameworks.add('flask');
+  if (allFiles.some((f) => /(^|\/)server\.(mjs|cjs|js|ts)$/i.test(f))) frameworks.add('node:http');
 
   // Build evidence-driven surfaces
   const surfaces: Record<SurfaceName, SurfaceSignal> = {
@@ -694,7 +695,7 @@ export async function buildCapabilityGraph(
     surfaces.authDb.evidence.push('go.mod:auth-db');
   }
 
-  const webDeps = ['next', 'react', 'vue', 'svelte', '@sveltejs/kit', 'astro'];
+  const webDeps = ['next', 'react', 'vue', 'svelte', '@sveltejs/kit', 'astro', 'express', 'fastify', 'hono', '@nestjs/core'];
   for (const dep of webDeps) {
     if (depNames.includes(dep)) {
       surfaces.publicWeb.evidence.push(`dependency:${dep}`);

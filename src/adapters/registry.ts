@@ -24,6 +24,7 @@ import {
 import { resolveCachedBinary } from './bin-cache.ts';
 import { binaryPinFor } from './binary-pins.ts';
 import { scanOsvNative } from './osv-native.ts';
+import { berryDisplayCommand, noNpxMode } from '../command.ts';
 import { runStandardAdapter } from './standardAdapter.ts';
 
 // Maximum number of adapters allowed to run concurrently.
@@ -341,7 +342,7 @@ export function buildMissingReason(
   const meta = getCatalogMeta(adapter);
   const install = meta.installCommand;
   if (!allowFallback && meta.npxCommand) {
-    return `${baseMsg} Auto-fetch disabled (--no-allow-npx); install via: ${install ?? adapter.installHint}`;
+    return `${baseMsg} Auto-fetch disabled (--no-allow-npx / --offline / config / env); install via: ${install ?? adapter.installHint}`;
   }
   if (allowFallback && meta.npxCommand) {
     const runners = [meta.npxCommand, ...(meta.fallbackCommands ?? [])]
@@ -403,9 +404,15 @@ export function makeMissingAdapterResult(
     emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
   };
 
-  const verifyHint = meta.installCommand
-    ? `${adapter.installHint} (${meta.installCommand}), then run: npx berry-check .`
-    : `${adapter.installHint}, then run: npx berry-check .`;
+  // installHint often already embeds the install command in parens; don't repeat it.
+  const hintBody =
+    meta.installCommand && adapter.installHint.includes(meta.installCommand)
+      ? adapter.installHint
+      : meta.installCommand
+        ? `${adapter.installHint} (${meta.installCommand})`
+        : adapter.installHint;
+  const enterpriseHint = noNpxMode() ? hintBody.replace(/ or run via `?npx --yes [^`\s]*`?/g, '') : hintBody;
+  const verifyHint = `${enterpriseHint.replace(/\.(\s*)$/, '$1')}; then re-run: ${berryDisplayCommand()} .`;
 
   const unverifiedChecks: UnverifiedCheck[] = [
     {
@@ -1653,7 +1660,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
-          'optional',
+          adapter.isRequired?.(graph) ? 'required' : 'optional',
           buildMissingReason(
             adapter,
             allowFallback,
@@ -1722,7 +1729,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk && res.exitCode !== 127;
       return {
         adapterId: 'osv-scanner',
         findings,
@@ -1739,7 +1746,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           available: ranOk ? true : !resolved.viaFallback,
           resolvedPath: resolved.command,
           executionClass: 'static-read',
-          importance: 'optional',
+          importance: adapter.isRequired?.(graph) ? 'required' : 'optional',
           applicable: true,
           ran: ranOk,
           skippedReason: ranOk
@@ -3683,6 +3690,7 @@ function shouldSuppressMissingUnverified(
 
   // Lockfile CVE slot: don't nag about osv-scanner or trivy if primary lockfile auditors already covered the repo
   if (adapter.id === 'osv-scanner') {
+    if (adapter.isRequired?.(graph)) return false;
     const unhandledLockfile =
       graph.allFiles.some((f) => /yarn\.lock/i.test(f)) ||
       (graph.allFiles.some((f) => /Cargo\.lock/i.test(f)) && !ranIds.has('cargo-audit'));

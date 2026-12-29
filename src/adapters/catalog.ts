@@ -162,8 +162,9 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: true,
     implemented: true,
-    installCommand: 'curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash',
-    notes: 'Requires explicit --config (local rules, AikidoSec MIT rules, or registry pack). Under --oss-only skips Commons Clause packs.',
+    npxCommand: 'go run github.com/opengrep/opengrep/cmd/opengrep@v2.2.0',
+    installCommand: 'brew install opengrep || go install github.com/opengrep/opengrep/cmd/opengrep@v2.2.0',
+    notes: 'Requires explicit --config (local rules, AikidoSec MIT rules, or registry pack). Under --oss-only skips Commons Clause packs. Pinned to v2.2.0 (SHA-256 pinned in binary-pins.ts).',
   },
   {
     id: 'semgrep',
@@ -300,7 +301,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'cargo install cargo-audit --locked',
-    notes: 'Official RustSec Cargo.lock advisory matcher (offline when advisory DB is cached).',
+    notes: 'Pinned v0.23.0 (verified via cargo search). Official RustSec Cargo.lock advisory matcher (offline when advisory DB is cached).',
   },
   {
     id: 'pytest',
@@ -388,7 +389,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'rustup component add clippy',
-    notes: 'Official Rust linter; requires --exec because cargo clippy runs build scripts and proc macros.',
+    notes: 'Official Rust linter; version tied to rust toolchain (rustup). Requires --exec because cargo clippy runs build scripts and proc macros.',
   },
   {
     id: 'kubeconform',
@@ -423,7 +424,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install hadolint',
-    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet — Phase 1 P2 adds SHA-256 pin like osv-scanner.',
+    notes: 'No SHA-256 binary pin (pin-exempt system tool; install via `brew install hadolint`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess.',
   },
   {
     id: 'shellcheck',
@@ -440,7 +441,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install shellcheck || apt-get install shellcheck',
-    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet — Phase 1 P2 adds SHA-256 pin like osv-scanner.',
+    notes: 'No SHA-256 binary pin (pin-exempt system tool; install via `brew install shellcheck` or `apt-get install shellcheck`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess.',
   },
   {
     id: 'oxlint',
@@ -511,7 +512,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install llvm || apt-get install clang-tidy',
-    notes: 'Permissive Apache-2.0 LLVM CLI; runs only when installed locally. Missing C/C++ analysis reports unverified.',
+    notes: 'No SHA-256 binary pin (pin-exempt system tool; install via `brew install llvm` or `apt-get install clang-tidy`). Permissive Apache-2.0 LLVM CLI; runs only when installed locally. Missing C/C++ analysis reports unverified.',
   },
   {
     id: 'cppcheck',
@@ -528,7 +529,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     supportsDiff: false,
     implemented: true,
     installCommand: 'brew install cppcheck || apt-get install cppcheck',
-    notes: 'GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked).',
+    notes: 'No SHA-256 binary pin (pin-exempt system tool; install via `brew install cppcheck` or `apt-get install cppcheck`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess.',
   },
   {
     id: 'shipcheck-cli',
@@ -707,6 +708,7 @@ export const ADAPTER_CATALOG: AdapterCatalogEntry[] = [
     executionClass: 'static-read',
     supportsDiff: false,
     implemented: true,
+    npxCommand: 'go run github.com/anchore/syft/cmd/syft@v0.80.0',
     fallbackCommands: ['go run github.com/anchore/syft/cmd/syft@v0.80.0'],
     installCommand: 'brew install syft || go install github.com/anchore/syft/cmd/syft@latest',
     notes: 'Apache-2.0 SBOM generator for CycloneDX output + license inventory; candidate adapter (Phase 2).',

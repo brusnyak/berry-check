@@ -107,16 +107,17 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
     // Fallback for Python / Go / unparsed files
     const lines = content.split(/\r?\n/);
 
-    // Check file-level CORS wildcard + credentials combination
-    const hasWildcardOrigin =
-      /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i.test(
-        content
-      );
-    const hasCredentialsTrue =
-      /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i.test(
-        content
-      );
-    if (hasWildcardOrigin && hasCredentialsTrue) {
+    // Wildcard origin and credentials:true must be paired in the SAME
+    // options object — separate configs in one file (public wildcard CORS
+    // here, allowlisted credentialed CORS there) are not a vulnerability.
+    const wildcardRe =
+      /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i;
+    const credentialsRe =
+      /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i;
+    const hasPairedWildcardCredentials = [...content.matchAll(/\{[^{}]*\}/g)].some(
+      (m) => wildcardRe.test(m[0]) && credentialsRe.test(m[0])
+    );
+    if (hasPairedWildcardCredentials) {
       const lineIdx = lines.findIndex(
         (l) => !isCommentLine(l) && /origin\s*:\s*['"]\*['"]|allow_origins|Allow-Origin/i.test(l)
       );

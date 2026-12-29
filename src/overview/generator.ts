@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCapabilityGraph, isPathIgnored } from '../context.ts';
 import { loadConfig } from '../config.ts';
+import { berryDisplayCommand } from '../command.ts';
 import { analyzeBillingSurface } from '../analyzers/billing.ts';
 import { analyzeAiLlmSurface } from '../analyzers/aiLlm.ts';
 import { analyzeMcpSurface } from '../analyzers/mcp.ts';
@@ -28,6 +29,7 @@ import {
   detectTestRunners,
   fileExists,
   dirExists,
+  countManifestDeps,
   notableDeps,
   readJsonFile,
   safeExec,
@@ -158,8 +160,9 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   if (graph.surfaces.aiLlm.active) monetization.push('AI / LLM usage detected (potential API-cost exposure)');
   if (graph.surfaces.cliPackage.active) monetization.push('CLI package (distributable tool)');
 
-  const businessRisks: BusinessRisk[] = findings
-    .filter((f) => f.severity === 'critical' || f.severity === 'high')
+  const severityRank: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, warning: 4 };
+  const businessRisks: BusinessRisk[] = [...findings]
+    .sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9))
     .slice(0, 10)
     .map((f) => ({
       ruleId: f.ruleId,
@@ -201,11 +204,32 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
       // step names from lines matching `- run:` / `- uses:` directly,
       // with no YAML dependency.
       const raw = fs.readFileSync(path.join(targetDir, wf), 'utf8');
+      // Real CI workflows write steps either inline (`- run: npm ci`) or as a
+      // `- name:` followed by indented `run:` / `uses:` on continuation lines.
+      // Handle both with no YAML dependency.
+      let currentStepName: string | undefined;
       for (const line of raw.split(/\r?\n/)) {
-        const m = line.match(/^\s*-\s+(run|uses):/);
-        if (!m) continue;
-        const rest = line.slice(m[0].length).trim();
-        ciSteps.push(rest ? rest : m[1]);
+        // Inline step: `- run: npm ci` / `- uses: actions/checkout@v4`
+        const inline = line.match(/^\s*-\s+(run|uses):\s*(.*)$/);
+        if (inline) {
+          currentStepName = undefined;
+          const rest = inline[2].trim();
+          ciSteps.push(rest ? rest : inline[1]);
+          continue;
+        }
+        // Named step: `- name: Install deps`
+        const named = line.match(/^\s*-\s+name:\s*(.*)$/);
+        if (named) {
+          currentStepName = named[1].trim() || undefined;
+          continue;
+        }
+        // Continuation: indented `run:` / `uses:` under the most recent step
+        const cont = line.match(/^\s+(run|uses):\s*(.*)$/);
+        if (cont && currentStepName !== undefined) {
+          const rest = cont[2].trim();
+          ciSteps.push(rest ? rest : cont[1]);
+          continue;
+        }
       }
     }
   }
@@ -235,9 +259,16 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
     codeQuality: {
       tsconfig: fileExists('tsconfig.json', targetDir),
       lintConfig:
+        Boolean(pkg?.scripts?.lint) ||
         fileExists('.eslintrc.js', targetDir) ||
         fileExists('.eslintrc.json', targetDir) ||
-        fileExists('eslint.config.js', targetDir),
+        fileExists('.eslintrc.cjs', targetDir) ||
+        fileExists('eslint.config.js', targetDir) ||
+        fileExists('eslint.config.mjs', targetDir) ||
+        fileExists('biome.json', targetDir) ||
+        fileExists('ruff.toml', targetDir) ||
+        fileExists('.ruff.toml', targetDir) ||
+        Boolean(pkg?.eslintConfig),
       buildScript: Boolean(pkg?.scripts?.build),
       distBuilt: dirExists('dist', targetDir),
     },
@@ -247,7 +278,16 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
       branch: gitBranch,
     },
     dependencies: {
-      count: Object.keys(allDeps).length,
+      count: countManifestDeps(Object.keys(allDeps).length, {
+        cargoToml: [
+          graph.manifests.cargoToml ?? '',
+          ...graph.allFiles
+            .filter((f) => /(^|\/)Cargo\.toml$/i.test(f) && f !== 'Cargo.toml')
+            .map((f) => { try { return fs.readFileSync(path.join(targetDir, f), 'utf8'); } catch { return ''; } }),
+        ].join('\n') || undefined,
+        pyprojectToml: graph.manifests.pyprojectToml,
+        goMod: graph.manifests.goMod,
+      }),
       notable,
     },
   };
@@ -257,6 +297,9 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
   // entrypoint or a framework/vite/next config signal.
   const hasWebEntrypoint =
     fileExists('index.html', targetDir) ||
+    fileExists('public/index.html', targetDir) ||
+    graph.allFiles.some((f) => /(^|\/)public\/[^/]+\.html$/i.test(f)) ||
+    graph.allFiles.some((f) => /(^|\/)server\.(mjs|cjs|js|ts)$/i.test(f) && /(^|\/)public\//i.test(f)) ||
     fileExists('app/layout.tsx', targetDir) ||
     fileExists('src/App.tsx', targetDir) ||
     fileExists('pages/_app.tsx', targetDir) ||
@@ -278,7 +321,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
 
   const positioning: MarketingOverview['positioning'] = (() => {
     if (isCli) return 'developer-tool';
-    if (hasWebEntrypoint && graph.languages.includes('typescript')) return 'end-user-app';
+    if (hasWebEntrypoint) return 'end-user-app';
     if (isDockerized && !isCli && !hasWebEntrypoint) return 'infrastructure';
     if (!isCli && !hasWebEntrypoint && graph.allFiles.some((f) => f.endsWith('.ts') || f.endsWith('.js')))
       return 'library';
@@ -333,7 +376,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
       sitemap: fileExists('sitemap.xml', targetDir) || fileExists('sitemap_index.xml', targetDir),
       htmlEntrypoint: hasWebEntrypoint,
     },
-    analyticsPresence: false, // network detection not in scope for static overview; set via probe ring
+    analyticsPresence: { present: false, verified: false }, // heuristic/not-verified: static overview cannot detect analytics; only the probe ring can verify
   };
 
   // --- Overall assessment ---
@@ -387,7 +430,7 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
 
   if (!development.ci.hasCI) {
     concerns.push('No CI configuration detected — no automated gating on push.');
-    recommendations.push('Add CI (GitHub Actions / similar) that runs `npx berry-check . --strict`.');
+    recommendations.push(`Add CI (GitHub Actions / similar) that runs \`${berryDisplayCommand()} . --strict\`.`);
   } else {
     strengths.push('CI configured — automated gating on push.');
   }
@@ -396,21 +439,27 @@ export async function generateOverview(options: CliOptions): Promise<OverviewRep
     recommendations.push('Clarify how users access this project (CLI, web, or library).');
   }
 
-  // Evidence-based content recommendations (S3 content tier)
-  if (!marketing.docsPresence.changelog) {
-    recommendations.push('Add CHANGELOG.md — release history is a trust signal for adopters.');
+  // Evidence-based content recommendations (S3 content tier).
+  // Private/unpublished projects have no adopters to convince — skip the boilerplate.
+  if (!pkg?.private) {
+    if (!marketing.docsPresence.changelog) {
+      recommendations.push('Add CHANGELOG.md — release history is a trust signal for adopters.');
+    }
+    if (!marketing.docsPresence.contributing) {
+      recommendations.push('Add CONTRIBUTING.md — helps external contributors engage.');
+    }
+    if (!marketing.docsPresence.security) {
+      recommendations.push('Add SECURITY.md — documents vulnerability reporting policy.');
+    }
   }
-  if (!marketing.docsPresence.contributing) {
-    recommendations.push('Add CONTRIBUTING.md — helps external contributors engage.');
-  }
-  if (!marketing.docsPresence.security) {
-    recommendations.push('Add SECURITY.md — documents vulnerability reporting policy.');
-  }
-  if (!marketing.metadataCompleteness.repository) {
-    recommendations.push('Add repository URL to package.json — improves discoverability and trust.');
-  }
-  if (!marketing.metadataCompleteness.homepage) {
-    recommendations.push('Add homepage URL to package.json — project landing page for users.');
+  // Private/unpublished packages are not marketed; metadata nits are noise there.
+  if (pkg && !pkg.private) {
+    if (!marketing.metadataCompleteness.repository) {
+      recommendations.push('Add repository URL to package.json — improves discoverability and trust.');
+    }
+    if (!marketing.metadataCompleteness.homepage) {
+      recommendations.push('Add homepage URL to package.json — project landing page for users.');
+    }
   }
 
   const mainSurface = surfaces.find((s) => s.active)?.name;

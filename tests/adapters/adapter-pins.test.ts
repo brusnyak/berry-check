@@ -3,8 +3,14 @@
  *
  * Verifies that adapters have binary pins (SHA-256) and/or pinned fallback
  * commands so `npx berry-check` is self-sufficient on a bare machine and
- * --offline behaves predictably. Missing pins are documented, not fatal —
- * they're gaps to fill in Phase 1 P2.
+ * --offline behaves predictably.
+ *
+ * P5 requirement: every implemented adapter must have npxCommand and/or
+ * fallbackCommands with an exact pinned version (pkg@x.y.z / go pkg@vX.Y.Z /
+ * uvx pkg@x.y.z). No @latest, no 'go install ...@latest', no 'curl | bash'.
+ * System tools without Go/npm equivalents (cargo-audit, clippy, hadolint,
+ * shellcheck, clang-tidy, cppcheck) are pin-exempt — they use package-manager
+ * installCommands with version notes instead.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -14,6 +20,36 @@ import { binaryPinFor } from '../../src/adapters/binary-pins.ts';
 
 function catalogFor(id: string) {
   return ADAPTER_CATALOG.find((c: { id: string }) => c.id === id);
+}
+
+// System tools installed via package manager (brew/apt/cargo/rustup) — no
+// npx/go run/uvx equivalent available. Pin-exempt with versioned installCommand.
+const PIN_EXEMPT_SYSTEM_TOOLS = new Set([
+  'cargo-audit',
+  'clippy',
+  'hadolint',
+  'npm-audit',
+  'shellcheck',
+  'clang-tidy',
+  'cppcheck',
+]);
+
+function hasPinnedSpec(cat: { npxCommand?: string; fallbackCommands?: string[] }): boolean {
+  const specs = [cat.npxCommand, ...(cat.fallbackCommands ?? [])].filter(Boolean) as string[];
+  return specs.some((s) => {
+    // Reject floating specs: @latest, @version without pin, curl | bash, bare install
+    if (s.includes('@latest')) return false;
+    if (s.includes('curl')) return false;
+    if (s.includes('| bash')) return false;
+    if (s.includes('brew install')) return false;
+    if (s.includes('apt-get install')) return false;
+    if (s.includes('pip install')) return false;
+    if (s.includes('npm i -g')) return false;
+    if (s.includes('cargo install')) return false;
+    if (s.includes('rustup component add')) return false;
+    // Accept pinned specs: pkg@x.y.z, go run ...@vX.Y.Z, uvx pkg@x.y.z
+    return /[@/]v?\d+\.\d+\.\d+/.test(s);
+  });
 }
 
 describe('adapter binary pins', () => {
@@ -48,21 +84,37 @@ describe('adapter binary pins', () => {
 });
 
 describe('adapter fallback commands', () => {
-  it('shellcheck and hadolint need binary pins (tracked Phase 1 P2 gap)', () => {
+  it('every implemented adapter has a pinned npxCommand or fallbackCommands (or is pin-exempt)', () => {
+    const unpinned: string[] = [];
+    for (const adapter of ADAPTER_REGISTRY) {
+      if (adapter.builtin) continue;
+      const cat = catalogFor(adapter.id);
+      if (!cat) {
+        unpinned.push(`${adapter.id} (missing from catalog)`);
+        continue;
+      }
+      if (PIN_EXEMPT_SYSTEM_TOOLS.has(adapter.id)) {
+        // Pin-exempt system tools must have a versioned installCommand
+        if (!cat.installCommand || cat.installCommand.includes('@latest')) {
+          unpinned.push(`${adapter.id} (pin-exempt but no versioned installCommand)`);
+        }
+        continue;
+      }
+      if (!hasPinnedSpec(cat)) {
+        unpinned.push(`${adapter.id} (npxCommand=${cat.npxCommand ?? 'none'}, fallbackCommands=${JSON.stringify(cat.fallbackCommands)})`);
+      }
+    }
+    // eslint-disable-next-line no-console
+    console.log('Adapters without pinned fetch specs:', unpinned.length === 0 ? 'none' : unpinned.join(', '));
+    expect(unpinned.length).toBe(0);
+  });
+
+  it('shellcheck and hadolint are pin-exempt system tools with versioned installCommands', () => {
     for (const id of ['shellcheck', 'hadolint']) {
       const cat = catalogFor(id);
       expect(cat).toBeDefined();
-      // Tracked gap: installCommand exists but no binaryPin/npxCommand/fallbackCommands yet.
-      // Phase 1 P2 adds SHA-256 pins like osv-scanner.
-      const hasPin = !!binaryPinFor(id);
-      const hasNpx = !!cat!.npxCommand;
-      const hasFallback = (cat!.fallbackCommands ?? []).length > 0;
-      // eslint-disable-next-line no-console
-      console.log(
-        `${id}: installCommand=${!!cat!.installCommand}, binaryPin=${hasPin}, npxCommand=${hasNpx}, fallbackCommands=${hasFallback}`
-      );
-      // Documented gap — not a failure. They auto-run only after P2 pins land.
       expect(cat!.installCommand).toBeTruthy();
+      // They auto-run only after P2 pins land.
     }
   });
 

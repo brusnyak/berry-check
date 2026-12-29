@@ -78,7 +78,10 @@ describe('fallbackAllowed (--offline fails closed)', () => {
   });
 
   it('defaults follow allowNpx/config when not offline', () => {
-    expect(fallbackAllowed({ allowNpx: true }, { allowNpx: false })).toBe(true);
+    // Enterprise precedence: project config `allowNpx:false` beats the
+    // non-explicit CLI default; only an explicit flag overrides config.
+    expect(fallbackAllowed({ allowNpx: true }, { allowNpx: false })).toBe(false);
+    expect(fallbackAllowed({ allowNpx: true, allowNpxExplicit: true }, { allowNpx: false })).toBe(true);
     expect(fallbackAllowed({}, { allowNpx: true })).toBe(true);
     expect(fallbackAllowed({}, { allowNpx: false })).toBe(false);
     expect(fallbackAllowed({}, {})).toBe(false);

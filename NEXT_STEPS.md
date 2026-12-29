@@ -1,93 +1,26 @@
-# berry-check — Handoff / completion state
+Current state: §8 revised plan implemented A–Z locally (uncommitted, prior dirty tree preserved + these changes). Do NOT commit/push/tag/publish without owner instruction.
 
-> **RESUME (fresh session?):** run `sh scripts/fleet-status.sh`, then read
-> `docs/fleet/HANDOFF.md` (live state, wake playbooks, pitfalls) and
-> `docs/fleet/LEDGER.md`. FLEET COMPLETE 2026-12-28: P1–P6 + final review
-> all landed/reviewed (branch agent/ideal-state-p0, not pushed). Next actions
-> are owner decisions: push/tag/publish. Berry next: post-fleet ideal-state
-> work (Phase 0 reliability → Phase 1 adapter tier → Phase 2 gap adapters →
-> Phase 3 evidence marketing → Phase 4 probe ring → owner-gated ship).
+Done (evidence):
+1. Bare `berry-check <dir>` is now the full scan/gate (findings + category bars/scores + verdict + gate exit code) in all formats; explicit `overview` or `--fast`/`--overview` is the fast native summary. README + cli-routing tests updated.
+2. SQLi rule ignores line/block comments (src/analyzers/operations.ts) + eval-matrix regression (comment negative). Self-scan: zero findings, CONDITIONAL GO 100/100 assessed (6 unverified adapters only).
+3. Detection fixed: node:test/cargo/go/npm-test runners (polyglot collects all), lint from scripts.lint, node:http framework from server.*, public/index.html entrypoint, positioning end-user-app with web entrypoint, dep count across npm+Cargo(workspace+crates, deduped)+pyproject+go.mod (nina-lean: 31), metadata recs suppressed for private packages.
+4. Honest scores in gate.ts: 100 − confidence-weighted deductions (crit 20/high 12/med 6/low 2/warn 1), only assessed categories; overallScore = mean of assessed, additive `summary.overallScore` in scan JSON (check-files too).
+5. Adaptive UI: src/overview/ui.ts (progressBar/chip/severityColor/colorEnabled NO_COLOR>FORCE_COLOR>isTTY/compactLine) + rewritten overview text (active surfaces only, findings with Fix+explain, gaps not noise matrix) + scan pretty bars/score header. `--compact` single-line; JSON/agent contracts unchanged.
+6. Verified: `npm run lint` clean, `npm run build` ok, `npm test` 212/212 (28 files). Smokes: default scan on berry-check (clean, bars), overview on nina-lean + berry-check + overview JSON.
 
-Branch `agent/ideal-state-p0` (NOT pushed). Working tree clean.
-Last commit: `d2a1ecc` phase 2 complete: evidence marketing + syft SBOM + probe-ready
+Next steps (pick top un-done item):
+1. Owner review of dirty diff; commit on agent/* branch when instructed (dist is git-tracked — rebuild included).
+2. Optional: speed (scan ~10s vs ai-shipcheck 195ms) — profile adapter orchestration.
+3. Optional: scan on nina-lean end-to-end (--no-allow-npx) for verdict polish.
 
-## Committed baseline (clean)
-- `npm run lint` clean, `npm run build` clean, `npm test` 201/202 (27 files)
-  - 1 env-specific failure: `eval-matrix.test.ts` osv-scanner test fails because
-    `~/.cache/berry-check/bin/osv-scanner/2.8.1/` is cached on this machine;
-    passes on clean CI where the binary is absent
-- `dist/cli.js` + `dist/index.js` rebuilt and git-tracked
-- `node dist/cli.js --version` → 0.4.0
-- Self-scan: `scan . --strict` → CONDITIONAL GO exit 1, 0 findings, 5 unverified
-  (all adapters not installed locally — honest gaps, not false positives; no
-  detector-string false positives on own rule strings)
-- `npm pack --dry-run` → 36 files incl. CHANGELOG.md + LICENSE
+Loop reflection: substance-before-style was the right call — default scan + self-FP + detection fixed the misleading first impression; styling alone would have shipped a prettier empty report.
 
-## DONE — Ship prep 0.4.0 (committed 776f230)
-- Full suite green: `npm test` 188/188 (25 files) at time of ship prep
-- CHANGELOG.md added with 0.4.0 section; version bumped 0.4.0 in
-  package.json + package-lock.json; dist rebuilt; CHANGELOG in npm pack
-- Self-scan: `.berrycheck.json` ignores own rule/fixture files; auth TLS regex
-  word boundary fix; no false positives on own rule strings
-
-## DONE — Phase 0: reliability foundation (committed 56d8975 + 4daae1a + 76c9ed9)
-- F0 Suite green: `npm test` 201/202 (27 files)
-- F2 Bounded adapter concurrency: `MAX_CONCURRENT_ADAPTERS=4` via `pLimit`
-  instead of unbounded `Promise.all`; global scan timeout `GLOBAL_SCAN_TIMEOUT_MS=300000`
-- F1 Seeded-fixture repro tests: 9 tests in `tests/repro-fixtures.test.ts`
-  (hardcoded JWT ×2, CORS, TLS ×2, billing unsigned webhook, SSRF pattern,
-  self-hosting FP on own rule strings)
-- F3 Self-hosting FP fix: `.berrycheck.json` ignores own rule/fixture files;
-  TLS regex word boundary; regression test added
-
-## DONE — Phase 1: adapter tier system (committed 4daae1a + 76c9ed9 + a803d2e)
-- P1: `src/adapters/standardAdapter.ts` — `runStandardAdapter` helper
-  (resolve → exec → parse → status + unverified checks, ~200 lines → ~30 per
-  adapter). Migrated `npm-audit` to the template. Fixed `typescript@7.1.2` →
-  `typescript@5.5.3`. Fixed `binary-pins.ts` `osv` key → `osv-scanner`.
-  Fixed `runStandardAdapter` prefixArgs bug (npx fallback was broken).
-  Added `tests/adapters/adapter-pins.test.ts` (5 tests).
-- P2: Added catalog entries for eslint, cspell, markdownlint-cli2, mypy,
-  deptry, staticcheck, syft, tflint, conftest, helm, knip with pinned
-  npxCommand/fallbackCommands (zero `@latest`/floating specs). Migrated
-  eslint, cspell, markdownlint-cli2, knip, mypy, deptry, staticcheck, syft
-  to `runStandardAdapter` in `ADAPTER_REGISTRY`. shellcheck/hadolint remain
-  in `TIER2_EXTRA_ADAPTERS` (existing implementation).
-
-## DONE — Phase 2: gap adapters + offline semantics (committed 5d693fb + d2a1ecc)
-- Required-adapter concept: gitleaks + osv-scanner `isRequired` returns true
-  when lockfiles present; `--offline` fail-closed adds critical finding when
-  required adapter unavailable
-- S4 shellcheck + hadolint: already in `TIER2_EXTRA_ADAPTERS` (functional)
-- S3 cspell + markdownlint-cli2: catalog entries + registry adapters
-- S5 mypy + deptry (Python), staticcheck (Go): catalog entries + registry adapters
-- eslint: catalog entry + registry adapter
-- knip: catalog entry + registry adapter
-- syft SBOM/CycloneDX: catalog entry + registry adapter
-- S3 content tier recommendations: CHANGELOG/CONTRIBUTING/SECURITY.md,
-  repository/homepage URLs in package.json
-
-## DONE — Phase 3 S2: evidence-based marketing (committed d2a1ecc)
-- `MarketingOverview` now has `metadataCompleteness`, `docsPresence`,
-  `webSignals`, `analyticsPresence` — all file-level grep-level signals
-- Agent schema `berrycheck/overview/1` updated with new fields
-- Content recommendations: add CHANGELOG.md, CONTRIBUTING.md, SECURITY.md,
-  repository URL, homepage URL
-
-## REMAINING — owner-gated ship (cannot proceed without owner instruction)
-- Push branch → merge main → tag v0.4.0 → publish → foreign-repo smoke:
-  `git push origin agent/ideal-state-p0`; merge; `git tag v0.4.0 && git push origin v0.4.0`;
-  `npm view berry-check version`; `npx berry-check@0.4.0 .` on a foreign repo
-
-## REMAINING — Phase 4: probe ring (S6)
-- Opt-in browser probe ring (playwright/lighthouse behind `--exec`). The
-  `probe` command already generates Checkly config and is honest about
-  unverified status. Browser check execution behind `--exec` is not yet
-  implemented.
-
-## Constraints
-- Commits on agent/* branches OK in-session; Do NOT push/tag/publish without
-  owner instruction in the current session
-- Working tree must be clean at session end (or note uncommitted state here)
-- User philosophy: `npx berry-check <target>` = zero build/install, explicit
-  business/dev/marketing overview from get-go
+Addendum (enterprise roast fixes, same uncommitted tree):
+- Cross-tool dedup: normalizedFindingClass in src/dedup.ts (SQLi synonyms across berry/ai-shipcheck/opengrep merge to 1 finding, detectedBy union; fix-plan grouping uses it too). Verified on seeded fixture: 3->1, deduplicatedCount 2.
+- Empty target: ERROR exit 2 (gate.ts + reporter badge/verdict), never vacuous GO. cli-routing E2E updated ([0,1,2] on empty tmp).
+- Score cap: blocking findings cap overallScore at worst assessed category.
+- Removed dead chip() + duplicate progressBar (ui.ts); docs-metadata boilerplate recommendations gated on package.json private.
+- TTY color verified under real PTY (6 ANSI, NO_COLOR unset; harness env sets NO_COLOR=1) and FORCE_COLOR/NO_COLOR precedence via subprocess.
+- Profile: self-scan 3.7s wall; osv-scanner 3.4s dominates (adapters overlap). npm test 215/215, lint clean.
+Remaining roast items: express/fastify not counted as publicWeb surface (context.ts webDeps), unverified-section verbosity, adapter wall-time variance.
+- Enterprise no-npx: fallbackAllowed precedence fixed (explicit flag > options/config false veto > BERRYCHECK_NO_NPX/BERRYCHECK_ALLOW_NPX=0 env > default; --offline always wins). Previously CLI default true silently overrode .berrycheck.json allowNpx:false. berryDisplayCommand() (src/command.ts) prints `berry-check` instead of `npx berry-check` in no-npx mode; adapter install hints strip `npx --yes` clauses then. README enterprise section: pinned local install / vendored npm ci + node dist/cli.js / env+config switch. express/fastify/hono/nestjs now activate publicWeb; auth CORS fallback now requires wildcard+credentials in same object (separated-configs FP exposed by surface fix). Single-file zero-install bundle NOT supported (oxc-parser native binding) — vendored path needs npm ci --omit=dev against internal registry. npm test 217/217.

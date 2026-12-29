@@ -1,13 +1,8 @@
 /**
- * CLI routing contract (P1, packet P1): the default command is flag-aware.
- *
- *   - no flags                              -> overview, exit 0
- *   - any gate flag (--diff --strict --fail-on --adapter --category --exec
- *     --fix-plan --audit-pack --write-baseline) or --format sarif|markdown
- *     -> scan semantics with the gate exit code
- *   - --format agent|json with no gate flag -> overview, exit 0
- *
- * An explicit `overview <path>` subcommand is honored as-is.
+ * CLI routing contract: bare `berry-check <dir>` is the full scan/gate
+ * (findings + score + verdict + gate exit code) in every format.
+ * Explicit `overview <path>` or `--fast`/`--overview` is the fast
+ * native-only summary, honored as-is even with gate flags.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -37,10 +32,11 @@ interface Case {
 }
 
 const CASES: Case[] = [
-  { name: 'no flags', argv: [], route: 'overview', target: 'root' },
-  { name: '--format json', argv: ['--format', 'json'], route: 'overview', target: 'root', opts: { format: 'json' } },
-  { name: '--format agent', argv: ['--format', 'agent'], route: 'overview', target: 'root', opts: { format: 'agent' } },
-  { name: '--format pretty', argv: ['--format', 'pretty'], route: 'overview', target: 'root', opts: { format: 'pretty' } },
+  { name: 'no flags', argv: [], route: 'scan', target: 'tmp' },
+  { name: '--format json', argv: ['--format', 'json'], route: 'scan', target: 'tmp', opts: { format: 'json' } },
+  { name: '--format agent', argv: ['--format', 'agent'], route: 'scan', target: 'tmp', opts: { format: 'agent' } },
+  { name: '--format pretty', argv: ['--format', 'pretty'], route: 'scan', target: 'tmp', opts: { format: 'pretty' } },
+  { name: '--fast', argv: ['--fast'], route: 'overview', target: 'tmp', opts: { command: 'overview' } },
   { name: '--diff', argv: ['--diff'], route: 'scan', target: 'tmp', opts: { scope: 'diff' } },
   { name: '--strict', argv: ['--strict'], route: 'scan', target: 'tmp', opts: { strict: true } },
   { name: '--fail-on critical', argv: ['--fail-on', 'critical'], route: 'scan', target: 'tmp', opts: { failOn: 'critical' } },
@@ -57,7 +53,7 @@ const CASES: Case[] = [
 ];
 
 const DEFAULTS: Record<string, unknown> = {
-  command: 'overview',
+  command: 'scan',
   scope: 'full',
   failOn: 'high',
   format: 'pretty',
@@ -107,7 +103,8 @@ async function runCli(argv: string[], cwd: string) {
 describe('parseArgs flag sets', () => {
   it.each(CASES)('parses $name', ({ argv, route, opts }) => {
     const o = parseArgs(['.', ...argv]) as CliOptions & { __commandGiven: boolean; __failOnSet: boolean };
-    expect(o.command).toBe('overview');
+    // --fast is the one default case that flips to overview
+    expect(o.command).toBe(argv.includes('--fast') ? 'overview' : 'scan');
     expect(o.__commandGiven).toBe(false);
 
     const expected = { ...DEFAULTS, ...opts };
@@ -128,8 +125,8 @@ describe('parseArgs flag sets', () => {
       (o.adapters ?? []).length > 0 ||
       (o.categories ?? []).length > 0 ||
       o.__failOnSet === true;
-    const scanFormat = formatOf(argv) === 'sarif' || formatOf(argv) === 'markdown';
-    expect(gate || scanFormat).toBe(route === 'scan');
+    // Bare default is always scan now; only --fast routes to overview.
+    expect(route === 'scan').toBe(!argv.includes('--fast'));
   });
 
   it('keeps an explicit `overview` subcommand as overview even with gate flags', () => {
@@ -160,7 +157,8 @@ describe('CLI routing end-to-end', () => {
       expect(res.exitCode).toBe(0);
       expect(isOverviewOutput(res.stdout)).toBe(true);
     } else {
-      expect([0, 1]).toContain(res.exitCode);
+      // Scan on an empty tmp dir => ERROR (exit 2): nothing assessed is not a pass.
+      expect([0, 1, 2]).toContain(res.exitCode);
       expect(isOverviewOutput(res.stdout)).toBe(false);
       expect(isScanOutput(res.stdout, formatOf(argv))).toBe(true);
     }

@@ -162,8 +162,9 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: true,
     implemented: true,
-    installCommand: "curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash",
-    notes: "Requires explicit --config (local rules, AikidoSec MIT rules, or registry pack). Under --oss-only skips Commons Clause packs."
+    npxCommand: "go run github.com/opengrep/opengrep/cmd/opengrep@v2.2.0",
+    installCommand: "brew install opengrep || go install github.com/opengrep/opengrep/cmd/opengrep@v2.2.0",
+    notes: "Requires explicit --config (local rules, AikidoSec MIT rules, or registry pack). Under --oss-only skips Commons Clause packs. Pinned to v2.2.0 (SHA-256 pinned in binary-pins.ts)."
   },
   {
     id: "semgrep",
@@ -300,7 +301,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "cargo install cargo-audit --locked",
-    notes: "Official RustSec Cargo.lock advisory matcher (offline when advisory DB is cached)."
+    notes: "Pinned v0.23.0 (verified via cargo search). Official RustSec Cargo.lock advisory matcher (offline when advisory DB is cached)."
   },
   {
     id: "pytest",
@@ -388,7 +389,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "rustup component add clippy",
-    notes: "Official Rust linter; requires --exec because cargo clippy runs build scripts and proc macros."
+    notes: "Official Rust linter; version tied to rust toolchain (rustup). Requires --exec because cargo clippy runs build scripts and proc macros."
   },
   {
     id: "kubeconform",
@@ -423,7 +424,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install hadolint",
-    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet \u2014 Phase 1 P2 adds SHA-256 pin like osv-scanner."
+    notes: "No SHA-256 binary pin (pin-exempt system tool; install via `brew install hadolint`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess."
   },
   {
     id: "shellcheck",
@@ -440,7 +441,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install shellcheck || apt-get install shellcheck",
-    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked). No binary pin or npx fallback yet \u2014 Phase 1 P2 adds SHA-256 pin like osv-scanner."
+    notes: "No SHA-256 binary pin (pin-exempt system tool; install via `brew install shellcheck` or `apt-get install shellcheck`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess."
   },
   {
     id: "oxlint",
@@ -511,7 +512,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install llvm || apt-get install clang-tidy",
-    notes: "Permissive Apache-2.0 LLVM CLI; runs only when installed locally. Missing C/C++ analysis reports unverified."
+    notes: "No SHA-256 binary pin (pin-exempt system tool; install via `brew install llvm` or `apt-get install clang-tidy`). Permissive Apache-2.0 LLVM CLI; runs only when installed locally. Missing C/C++ analysis reports unverified."
   },
   {
     id: "cppcheck",
@@ -528,7 +529,7 @@ var ADAPTER_CATALOG = [
     supportsDiff: false,
     implemented: true,
     installCommand: "brew install cppcheck || apt-get install cppcheck",
-    notes: "GPL-3.0 standalone CLI invoked strictly as an isolated subprocess (never bundled or linked)."
+    notes: "No SHA-256 binary pin (pin-exempt system tool; install via `brew install cppcheck` or `apt-get install cppcheck`). GPL-3.0 standalone CLI invoked strictly as an isolated subprocess."
   },
   {
     id: "shipcheck-cli",
@@ -707,6 +708,7 @@ var ADAPTER_CATALOG = [
     executionClass: "static-read",
     supportsDiff: false,
     implemented: true,
+    npxCommand: "go run github.com/anchore/syft/cmd/syft@v0.80.0",
     fallbackCommands: ["go run github.com/anchore/syft/cmd/syft@v0.80.0"],
     installCommand: "brew install syft || go install github.com/anchore/syft/cmd/syft@latest",
     notes: "Apache-2.0 SBOM generator for CycloneDX output + license inventory; candidate adapter (Phase 2)."
@@ -841,7 +843,10 @@ function getOwnBinDirs() {
 }
 function fallbackAllowed(options, config) {
   if (options.offline) return false;
-  return options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+  if (options.allowNpxExplicit) return options.allowNpx !== false;
+  if (options.allowNpx === false || config.allowNpx === false) return false;
+  if (process.env.BERRYCHECK_NO_NPX === "1" || process.env.BERRYCHECK_ALLOW_NPX === "0") return false;
+  return Boolean(options.allowNpx || config.allowNpx);
 }
 function findLocalBinary(binary, rootDir) {
   const home = os.homedir();
@@ -2811,6 +2816,7 @@ ${requirementsTxt ?? ""}`.toLowerCase();
   if (hasPythonDep("fastapi")) frameworks.add("fastapi");
   if (hasPythonDep("django")) frameworks.add("django");
   if (hasPythonDep("flask")) frameworks.add("flask");
+  if (allFiles.some((f) => /(^|\/)server\.(mjs|cjs|js|ts)$/i.test(f))) frameworks.add("node:http");
   const surfaces = {
     billing: { active: false, evidence: [] },
     aiLlm: { active: false, evidence: [] },
@@ -2921,7 +2927,7 @@ ${requirementsTxt ?? ""}`.toLowerCase();
   if (goMod && /golang-jwt|gorm\.io|jackc\/pgx|database\/sql/i.test(goMod)) {
     surfaces.authDb.evidence.push("go.mod:auth-db");
   }
-  const webDeps = ["next", "react", "vue", "svelte", "@sveltejs/kit", "astro"];
+  const webDeps = ["next", "react", "vue", "svelte", "@sveltejs/kit", "astro", "express", "fastify", "hono", "@nestjs/core"];
   for (const dep of webDeps) {
     if (depNames.includes(dep)) {
       surfaces.publicWeb.evidence.push(`dependency:${dep}`);
@@ -3876,6 +3882,15 @@ async function scanOsvNative(graph, options = {}) {
   return { findings, queried: queries.length, hits, omittedDev, status: "ok" };
 }
 
+// src/command.ts
+function berryDisplayCommand(env = process.env) {
+  if (env.BERRYCHECK_NO_NPX === "1" || env.BERRYCHECK_ALLOW_NPX === "0") return "berry-check";
+  return "npx berry-check";
+}
+function noNpxMode(env = process.env) {
+  return env.BERRYCHECK_NO_NPX === "1" || env.BERRYCHECK_ALLOW_NPX === "0";
+}
+
 // src/adapters/standardAdapter.ts
 async function runStandardAdapter(opts) {
   const {
@@ -4168,7 +4183,7 @@ function buildMissingReason(adapter, allowFallback, baseMsg) {
   const meta = getCatalogMeta(adapter);
   const install = meta.installCommand;
   if (!allowFallback && meta.npxCommand) {
-    return `${baseMsg} Auto-fetch disabled (--no-allow-npx); install via: ${install ?? adapter.installHint}`;
+    return `${baseMsg} Auto-fetch disabled (--no-allow-npx / --offline / config / env); install via: ${install ?? adapter.installHint}`;
   }
   if (allowFallback && meta.npxCommand) {
     const runners = [meta.npxCommand, ...meta.fallbackCommands ?? []].map((c) => c.split(/\s+/)[0]).filter(Boolean);
@@ -4212,7 +4227,9 @@ function makeMissingAdapterResult(adapter, importance, reason) {
     category: adapter.category,
     emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)]
   };
-  const verifyHint = meta.installCommand ? `${adapter.installHint} (${meta.installCommand}), then run: npx berry-check .` : `${adapter.installHint}, then run: npx berry-check .`;
+  const hintBody = meta.installCommand && adapter.installHint.includes(meta.installCommand) ? adapter.installHint : meta.installCommand ? `${adapter.installHint} (${meta.installCommand})` : adapter.installHint;
+  const enterpriseHint = noNpxMode() ? hintBody.replace(/ or run via `?npx --yes [^`\s]*`?/g, "") : hintBody;
+  const verifyHint = `${enterpriseHint.replace(/\.(\s*)$/, "$1")}; then re-run: ${berryDisplayCommand()} .`;
   const unverifiedChecks = [
     {
       id: `UNV-ADAPTER-${adapter.id.toUpperCase()}`,
@@ -5215,7 +5232,7 @@ var ADAPTER_REGISTRY = [
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
-          "optional",
+          adapter.isRequired?.(graph) ? "required" : "optional",
           buildMissingReason(
             adapter,
             allowFallback,
@@ -5266,7 +5283,7 @@ var ADAPTER_REGISTRY = [
         } catch {
         }
       }
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk && res.exitCode !== 127;
       return {
         adapterId: "osv-scanner",
         findings,
@@ -5283,7 +5300,7 @@ var ADAPTER_REGISTRY = [
           available: ranOk ? true : !resolved.viaFallback,
           resolvedPath: resolved.command,
           executionClass: "static-read",
-          importance: "optional",
+          importance: adapter.isRequired?.(graph) ? "required" : "optional",
           applicable: true,
           ran: ranOk,
           skippedReason: ranOk ? void 0 : buildFailureSkippedReason(
@@ -6979,6 +6996,7 @@ function adapterMatchesCategoryFilter(adapter, selectedCategories) {
 function shouldSuppressMissingUnverified(adapter, graph, ranIds, explicitAdapters) {
   if (explicitAdapters.has(adapter.id)) return false;
   if (adapter.id === "osv-scanner") {
+    if (adapter.isRequired?.(graph)) return false;
     const unhandledLockfile = graph.allFiles.some((f) => /yarn\.lock/i.test(f)) || graph.allFiles.some((f) => /Cargo\.lock/i.test(f)) && !ranIds.has("cargo-audit");
     const coveredNpm = !graph.allFiles.includes("package-lock.json") || ranIds.has("npm-audit");
     const coveredPnpm = !graph.allFiles.includes("pnpm-lock.yaml") || ranIds.has("pnpm-audit");
@@ -7854,13 +7872,17 @@ function parseJsModule(file, source, allFileSet) {
       if (/^(?:fetch|axios(?:\.(?:get|post|put|delete|patch|request))?|https?\.(?:get|request))$/i.test(cp) && args[0]) {
         const arg0 = args[0];
         if (!getStringLiteral(arg0)) {
-          const argPath = memberPath(arg0);
+          let traceArg = arg0;
+          if (traceArg.type === "CallExpression" && traceArg.arguments?.[0] && /^(?:String|Number)$/i.test(memberPath(traceArg.callee))) {
+            traceArg = traceArg.arguments[0];
+          }
+          const argPath = memberPath(traceArg);
           const tainted = argPath ? taintedUrlVars.get(argPath) : void 0;
           const isDirectUntrusted = UNTRUSTED_SOURCE_RE.test(argPath);
           const isSanitized = argPath ? sanitizedUrls.has(argPath) : false;
           let templateTaintedSource = null;
-          if (arg0.type === "TemplateLiteral") {
-            for (const expr of arg0.expressions ?? []) {
+          if (traceArg.type === "TemplateLiteral") {
+            for (const expr of traceArg.expressions ?? []) {
               const ep = memberPath(expr);
               if (UNTRUSTED_SOURCE_RE.test(ep) || ep && taintedUrlVars.has(ep) && !sanitizedUrls.has(ep)) {
                 templateTaintedSource = taintedUrlVars.get(ep)?.sourceExpr ?? ep;
@@ -8447,7 +8469,6 @@ var MEMORY_SCOPE_RE = /\b(userId|user_id|tenantId|tenant_id|ownerId|owner_id|wor
 var MEMORY_PROVENANCE_RE = /\b(provenance|source|origin|trustLevel|trust_level|verified|createdBy|author)\b/i;
 var OUTBOUND_HTTP_RE = /\b(?:fetch|axios(?:\.(?:get|post|put|delete|patch|request))?|https?\.get|https?\.request|requests\.(?:get|post|put|delete)|httpx\.(?:get|post|AsyncClient))\s*\(\s*([^,\n)]+)/i;
 var SSRF_SAFE_GUARD_RE = /\b(allowlist|whitelist|ALLOWED_HOSTS|ALLOWED_DOMAINS|allowedDomains|allowedHosts|isAllowedUrl|isSafeUrl|isPrivateIp|BLOCKED_CIDRS|safeFetch|validateUrl|ssrf|169\.254\.169\.254|is_private|ipaddress)\b/i;
-var DYNAMIC_URL_ARG_RE = /(?:req\.(?:query|body|params)\.[a-zA-Z0-9_]+|args\.(?:url|endpoint|uri|target)|input\.(?:url|endpoint|uri|target)|\b(?:targetUrl|userUrl|webhookUrl|callbackUrl|fetchUrl|remoteUrl|endpointUrl|url)\b)/i;
 function analyzeCodeFlows(rel, content, mod) {
   const findings = [];
   const lines = content.split(/\r?\n/);
@@ -8609,12 +8630,13 @@ function analyzeCodeFlows(rel, content, mod) {
         });
       }
     }
-    if (!mod && !astSsrfLines.has(i + 1)) {
+    if (!astSsrfLines.has(i + 1)) {
       const httpMatch = raw.match(OUTBOUND_HTTP_RE);
       if (httpMatch && !fileHasSsrfGuard) {
         const arg = httpMatch[1].trim();
         const isLiteralOnly = /^['"][^'"]+['"]$/.test(arg);
-        if (!isLiteralOnly && DYNAMIC_URL_ARG_RE.test(arg)) {
+        const isUntrustedRequestInput = /(?:req|request)\.(?:query|body|params)\./i.test(arg);
+        if (!isLiteralOnly && isUntrustedRequestInput) {
           findings.push({
             id: `NET-SSRF-${rel}:${i + 1}`,
             ruleId: "berry:net-ssrf-unguarded",
@@ -8946,13 +8968,12 @@ function analyzeAuthSurface(graph) {
       }
     }
     const lines = content.split(/\r?\n/);
-    const hasWildcardOrigin = /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i.test(
-      content
+    const wildcardRe = /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i;
+    const credentialsRe = /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i;
+    const hasPairedWildcardCredentials = [...content.matchAll(/\{[^{}]*\}/g)].some(
+      (m) => wildcardRe.test(m[0]) && credentialsRe.test(m[0])
     );
-    const hasCredentialsTrue = /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i.test(
-      content
-    );
-    if (hasWildcardOrigin && hasCredentialsTrue) {
+    if (hasPairedWildcardCredentials) {
       const lineIdx = lines.findIndex(
         (l) => !isCommentLine(l) && /origin\s*:\s*['"]\*['"]|allow_origins|Allow-Origin/i.test(l)
       );
@@ -9117,7 +9138,8 @@ function analyzeBillingSurface(graph) {
     const mounts = jsGraph.routerMounts.get(normFile) ?? [];
     if (isTarget) {
       const hasSigVerify = hasSignatureVerification(content) || hasDelegatedVerifiedHandler(file, content, graph, verifiedFiles);
-      if (!hasSigVerify && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
+      const hasRawBody = /express\.raw\s*\(|verify\s*:|rawBody/i.test(content);
+      if ((!hasSigVerify || !hasRawBody) && /post\(|app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post/i.test(content)) {
         const line = findLineNumber(content, /app\.post|router\.post|export\s+async\s+function\s+POST|@app\.post|@router\.post|post\(/i);
         findings.push({
           id: `BILL-001-${file}:${line}`,
@@ -9756,6 +9778,48 @@ function analyzeOperationsAndCompliance(graph) {
       }
     }
   }
+  const sqlCodeFiles = graph.targetFiles.filter(
+    (f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(f)
+  );
+  const SQL_QUERY_CALL_RE = /\b(?:db|pool|conn|client|sequelize|knex|prisma|sqlite)\.(?:query|execute|raw|\$queryRaw|\$executeRaw)\s*\(/i;
+  const SQL_TEMPLATE_INTERPOLATION_RE = /`[^`]*\$\{[^}]*req\.(?:params|body|query)\.[^}]*\}[^`]*`/;
+  for (const rel of sqlCodeFiles) {
+    const content = readCachedText(graph, rel);
+    if (!content) continue;
+    const lines = content.split(/\r?\n/);
+    let inBlockComment = false;
+    for (let i = 0; i < lines.length; i++) {
+      const trimmedStart = lines[i].trimStart();
+      if (inBlockComment) {
+        if (lines[i].includes("*/")) inBlockComment = false;
+        continue;
+      }
+      if (trimmedStart.startsWith("//")) continue;
+      if (trimmedStart.startsWith("/*")) {
+        if (!trimmedStart.includes("*/")) inBlockComment = true;
+        continue;
+      }
+      if (trimmedStart.startsWith("*")) continue;
+      if (!SQL_QUERY_CALL_RE.test(lines[i])) continue;
+      if (!SQL_TEMPLATE_INTERPOLATION_RE.test(lines[i])) continue;
+      findings.push({
+        id: `SQLI-001-${rel}:${i + 1}`,
+        ruleId: "berry:sql-injection",
+        title: "SQL injection via interpolated template-literal query",
+        description: `Server code at ${rel}:${i + 1} builds a SQL query from a template literal interpolating untrusted request input, enabling SQL injection.`,
+        category: "Database & Data Safety",
+        severity: "critical",
+        confidence: 0.9,
+        path: rel,
+        line: i + 1,
+        snippet: lines[i].trim().slice(0, 160),
+        findingClass: "sql-injection",
+        dedupKey: "",
+        detectedBy: ["berry-check"],
+        remediation: "Use parameterized queries (e.g. $1 / ? placeholders with a separate values array) instead of interpolating request input into SQL strings."
+      });
+    }
+  }
   return findings;
 }
 
@@ -10269,13 +10333,20 @@ var SEVERITY_RANK = {
   low: 1,
   warning: 1
 };
+function normalizedFindingClass(f) {
+  const hay = `${f.findingClass ?? ""} ${f.ruleId ?? ""} ${f.title ?? ""}`.toLowerCase();
+  if (/\bsql\b|sql-|sql_|raw-sql|-sql-/.test(hay) && /(inject|raw|taint|concat|interpol)/.test(hay)) return "sql-injection";
+  if (hay.includes("command-exec") || hay.includes("command-injection")) return "command-injection";
+  if (hay.includes("ssrf") || hay.includes("server-side-request")) return "ssrf";
+  return (f.findingClass || f.ruleId || "finding").toLowerCase();
+}
 function deduplicateFindings(rawFindings) {
   const byKey = /* @__PURE__ */ new Map();
   let mergedCount = 0;
   for (const f of rawFindings) {
     const normPath = f.path.replace(/\\/g, "/").replace(/^\.\//, "") || ".";
     const lineBucket = Math.floor(Math.max(1, f.line) / 3);
-    const dedupKey = `${normPath}:${lineBucket}:${f.findingClass}`;
+    const dedupKey = `${normPath}:${lineBucket}:${normalizedFindingClass(f)}`;
     const existing = byKey.get(dedupKey);
     if (!existing) {
       byKey.set(dedupKey, {
@@ -10320,6 +10391,20 @@ function deduplicateUnverified(checks) {
 }
 
 // src/gate.ts
+var SEVERITY_DEDUCTION = {
+  critical: 20,
+  high: 12,
+  medium: 6,
+  low: 2,
+  warning: 1
+};
+function categoryScore(findings) {
+  const deducted = findings.reduce(
+    (sum, f) => sum + SEVERITY_DEDUCTION[f.severity] * Math.max(0, Math.min(1, f.confidence || 1)),
+    0
+  );
+  return Math.max(0, Math.min(100, Math.round(100 - deducted)));
+}
 function evaluateGate(findings, unverifiedChecks, failOn, strict, graph, adapters, options = {}) {
   const threshold = SEVERITY_RANK[failOn];
   const bySeverity = {
@@ -10412,7 +10497,7 @@ function evaluateGate(findings, unverifiedChecks, failOn, strict, graph, adapter
     const catBlocking = catFindings.filter((f) => SEVERITY_RANK[f.severity] >= threshold).length;
     categories.push({
       category,
-      score: null,
+      score: categoryScore(catFindings),
       status: catFindings.length === 0 ? "clean" : "findings",
       findingsCount: catFindings.length,
       blockingCount: catBlocking,
@@ -10421,7 +10506,10 @@ function evaluateGate(findings, unverifiedChecks, failOn, strict, graph, adapter
   }
   let verdict;
   let exitCode;
-  if (blockingCount > 0) {
+  if (graph.allFiles.length === 0) {
+    verdict = "ERROR";
+    exitCode = 2;
+  } else if (blockingCount > 0) {
     verdict = "NO-GO";
     exitCode = 1;
   } else if (warningCount > 0 || unverifiedChecks.length > 0) {
@@ -10431,13 +10519,20 @@ function evaluateGate(findings, unverifiedChecks, failOn, strict, graph, adapter
     verdict = "GO";
     exitCode = 0;
   }
+  const scored = categories.filter((c) => c.score !== null);
+  let overallScore = scored.length === 0 ? null : Math.round(scored.reduce((s, c) => s + (c.score ?? 0), 0) / scored.length);
+  if (overallScore !== null && blockingCount > 0) {
+    overallScore = Math.min(overallScore, Math.min(...scored.map((c) => c.score ?? 100)));
+  }
+  if (graph.allFiles.length === 0) overallScore = null;
   return {
     verdict,
     exitCode,
     blockingCount,
     warningCount,
     bySeverity,
-    categories
+    categories,
+    overallScore
   };
 }
 
@@ -11269,6 +11364,16 @@ var NATIVE_RULES = [
     exampleGood: "create table user_memories (id uuid primary key, user_id uuid, content text);\nalter table user_memories enable row level security;"
   },
   {
+    id: "berry:sql-injection",
+    category: "Database & Data Safety",
+    defaultSeverity: "critical",
+    title: "SQL injection via interpolated template-literal query",
+    why: "Interpolating request input directly into a SQL string lets an attacker alter the query structure and read or modify data they should not access.",
+    fix: "Use parameterized queries ($1 / ? placeholders with a separate values array) instead of interpolating request input into SQL strings.",
+    exampleBad: "db.query(`SELECT * FROM users WHERE id = ${req.params.id}`)",
+    exampleGood: "db.query('SELECT * FROM users WHERE id = $1', [req.params.id])"
+  },
+  {
     id: "berry:auth-weak-jwt-secret",
     category: "Auth & Access Control",
     defaultSeverity: "critical",
@@ -11963,7 +12068,7 @@ function deriveRootCauseKey(f) {
   if (f.ruleId === "berry:ai-route-no-ratelimit" || f.ruleId === "berry:db-missing-rls" || f.ruleId === "berry:billing-rawbody-order" || f.ruleId === "berry:ci-unpinned-action") {
     return `${f.ruleId}::${f.path}`;
   }
-  return `${f.ruleId}::${f.path}`;
+  return `${normalizedFindingClass(f)}::${f.path}`;
 }
 function groupFindingsByRootCause(findings) {
   const groups = /* @__PURE__ */ new Map();
@@ -11999,29 +12104,38 @@ function groupFindingsByRootCause(findings) {
   }
   return Array.from(groups.values());
 }
+function progressBar(score, width = 16) {
+  if (score === null) return "\xB7".repeat(width);
+  const filled = Math.round(Math.max(0, Math.min(100, score)) / 100 * width);
+  return "\u2588".repeat(filled) + "\u2591".repeat(width - filled);
+}
 function formatCategoryRow(c) {
   const name = c.category.padEnd(30);
+  const bar = progressBar(c.score);
+  const scoreStr = c.score === null ? " n/a" : String(c.score).padStart(4);
   if (c.status === "clean") {
-    return `    ${name} ${ansi("\u2713  clean", "32")}`;
+    return `    ${name} ${ansi(bar + scoreStr, "32")} ${ansi("\u2713  clean", "32")}`;
   }
   if (c.status === "not assessed") {
-    return `    ${name} ${ansi("\u25CB  not assessed", "90")}`;
+    return `    ${name} ${ansi("\xB7".repeat(16) + " n/a", "90")} ${ansi("\u25CB  not assessed", "90")}`;
   }
   if (c.status === "n/a") {
-    return `    ${name} ${ansi("\u2013  n/a", "90")}`;
+    return `    ${name} ${ansi(bar + scoreStr, "90")} ${ansi("\u2013  n/a", "90")}`;
   }
   const noun = c.findingsCount === 1 ? "finding" : "findings";
   const blockingNote = c.blockingCount > 0 ? ` (${c.blockingCount} blocking)` : "";
   const statusStr = `\u2717  ${c.findingsCount} ${noun}${blockingNote}`;
-  return `    ${name} ${ansi(statusStr, c.blockingCount > 0 ? "31;1" : "33")}`;
+  return `    ${name} ${ansi(bar + scoreStr, c.blockingCount > 0 ? "31;1" : "33")} ${ansi(statusStr, c.blockingCount > 0 ? "31;1" : "33")}`;
 }
 function formatPrettyReport(report) {
   const lines = [];
-  const badgeText = report.verdict === "GO" ? ansi(" GO ", "42;30;1") : report.verdict === "CONDITIONAL GO" ? ansi(" CONDITIONAL GO ", "43;30;1") : ansi(" NO-GO ", "41;37;1");
+  const badgeText = report.verdict === "GO" ? ansi(" GO ", "42;30;1") : report.verdict === "CONDITIONAL GO" ? ansi(" CONDITIONAL GO ", "43;30;1") : report.verdict === "ERROR" ? ansi(" ERROR ", "45;37;1") : ansi(" NO-GO ", "41;37;1");
   const repoName = path15.basename(report.targetDir) || report.targetDir;
   const metaTail = ansi(`v${report.version} \xB7 --${report.scope} \xB7 ${report.durationMs} ms`, "90");
   lines.push("");
-  lines.push(`  ${badgeText}  ${ansi(repoName, "1")}  ${metaTail}`);
+  const overallScore = report.summary.overallScore;
+  const scoreText = overallScore === null || overallScore === void 0 ? "" : `  ${overallScore}/100 assessed`;
+  lines.push(`  ${badgeText}${scoreText}  ${ansi(repoName, "1")}  ${metaTail}`);
   lines.push(`  ${ansi(DIVIDER, "90")}`);
   const stackParts = [...report.capabilities.frameworks, ...report.capabilities.languages];
   const activeSurfaces = Object.entries(report.capabilities.activeSurfaces).filter(([, ev]) => ev.length > 0).map(([name]) => name);
@@ -12089,7 +12203,7 @@ function formatPrettyReport(report) {
       lines.push("");
     }
     lines.push(
-      `  ${ansi("Tip:", "90")} Run ${ansi("npx berry-check explain <rule-id>", "36")} for rationale and fix examples.`
+      `  ${ansi("Tip:", "90")} Run ${ansi(`${berryDisplayCommand()} explain <rule-id>`, "36")} for rationale and fix examples.`
     );
     lines.push("");
   }
@@ -12116,7 +12230,11 @@ function formatPrettyReport(report) {
   }
   lines.push(`  ${ansi("Verdict", "1")}`);
   lines.push(`  ${ansi(DIVIDER, "90")}`);
-  if (report.summary.blockingCount > 0) {
+  if (report.verdict === "ERROR") {
+    lines.push(
+      `  ${ansi("\u2717", "35;1")} Nothing was assessed (no files found in target) -> ERROR (exit 2). Point berry-check at a source directory.`
+    );
+  } else if (report.summary.blockingCount > 0) {
     lines.push(
       `  ${ansi("\u2717", "31;1")} ${report.summary.blockingCount} blocking issue(s) (>= ${report.failOn}) force NO-GO (exit 1).`
     );
@@ -12289,7 +12407,7 @@ function formatAgentReport(report) {
     title: g.title,
     locations: g.locations.slice(0, 5),
     exactFix: g.exactFix ?? g.remediation,
-    verifyCmd: `npx berry-check check-files ${g.locations[0]?.split(":")[0] ?? "."} --format agent`
+    verifyCmd: `${berryDisplayCommand()} check-files ${g.locations[0]?.split(":")[0] ?? "."} --format agent`
   }));
   const blockingFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold);
   const warningFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) < failThreshold);
@@ -12331,7 +12449,7 @@ function formatAgentReport(report) {
       ...f.evidenceChain?.length ? { chain: f.evidenceChain } : {},
       why: f.description,
       exactFix: f.exactFix ?? f.remediation,
-      verifyCmd: `npx berry-check check-files ${f.path} --format agent`,
+      verifyCmd: `${berryDisplayCommand()} check-files ${f.path} --format agent`,
       rootCauseKey: deriveRootCauseKey(f)
     })),
     ...omittedIssuesCount > 0 ? { omittedIssuesCount } : {},
@@ -13720,11 +13838,27 @@ function detectTestRunners(pkg, allFiles) {
   for (const [dep, label] of Object.entries(runnerMap)) {
     if (dep in deps) runners.push(label);
   }
-  const hasTestFiles = allFiles.some(
-    (f) => /\.(test|spec)\.(ts|tsx|js|jsx|py|go|rs)$/i.test(f) || /(^|\/)(tests?|__tests__)\//i.test(f)
+  const testFileList = allFiles.filter(
+    (f) => /\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs)$/i.test(f) || /(^|\/)(tests?|__tests__)\//i.test(f)
   );
-  if (!runners.length && hasTestFiles) runners.push("unknown-runner");
-  return { hasTests: runners.length > 0, runners, testFiles: hasTestFiles ? 1 : 0 };
+  const hasTestFiles = testFileList.length > 0;
+  if (pkg?.scripts?.test && typeof pkg.scripts.test === "string") {
+    const script = String(pkg.scripts.test);
+    const inferred = /\bvitest\b/.test(script) ? "vitest" : /\bjest\b/.test(script) ? "jest" : /\bmocha\b/.test(script) ? "mocha" : /\bnode\s+--test\b/.test(script) ? "node:test" : /\bpytest\b/.test(script) ? "pytest" : /\bcargo test\b/.test(script) ? "cargo test" : null;
+    if (inferred && !runners.includes(inferred)) runners.push(inferred);
+    else if (!runners.length) runners.push("npm test");
+  }
+  if (allFiles.some((f) => /(^|\/)Cargo\.toml$/i.test(f)) && allFiles.some((f) => f.endsWith(".rs")) && !runners.includes("cargo test")) {
+    runners.push("cargo test");
+  }
+  if (allFiles.some((f) => /(^|\/)go\.mod$/i.test(f)) && !runners.includes("go test")) runners.push("go test");
+  const jsTestFile = testFileList.find((f) => /\.(mjs|cjs)$/i.test(f)) ?? testFileList.find((f) => /\.(js|ts|mts|cts)$/i.test(f));
+  if (jsTestFile && !runners.some((r) => ["vitest", "jest", "mocha", "node:test", "npm test"].includes(r))) {
+    runners.push(/\.(mjs|cjs)$/i.test(jsTestFile) ? "node:test" : "unknown-runner");
+  } else if (!runners.length && hasTestFiles) {
+    runners.push("unknown-runner");
+  }
+  return { hasTests: runners.length > 0 || hasTestFiles, runners, testFiles: testFileList.length };
 }
 function notableDeps(pkg) {
   const deps = { ...pkg?.dependencies ?? {}, ...pkg?.devDependencies ?? {} };
@@ -13755,6 +13889,36 @@ function notableDeps(pkg) {
     if (dep in deps) found.push(`${dep} (${label})`);
   }
   return found.slice(0, 12);
+}
+function countManifestDeps(npmDeps, manifests) {
+  let total = npmDeps;
+  if (manifests.cargoToml) {
+    const names = /* @__PURE__ */ new Set();
+    for (const part of manifests.cargoToml.split(/^\s*\[/m)) {
+      if (/^(workspace\.dependencies|dependencies|dev-dependencies|build-dependencies)\s*\]/i.test(part.trim())) {
+        for (const line of part.split(/\r?\n/)) {
+          const m = line.match(/^\s*([A-Za-z0-9_-]+)\s*(=|\.)/);
+          if (m) names.add(m[1].toLowerCase());
+        }
+      }
+    }
+    total += names.size;
+  }
+  if (manifests.pyprojectToml) {
+    const depsMatch = manifests.pyprojectToml.match(/dependencies\s*=\s*\[([\s\S]*?)\]/i);
+    if (depsMatch) total += (depsMatch[1].match(/["'][A-Za-z0-9_.-]+/g) ?? []).length;
+  }
+  if (manifests.goMod) {
+    for (const line of manifests.goMod.split(/\r?\n/)) {
+      if (/^\s*require\s+\S+/.test(line) && !/^\s*require\s*\($/.test(line)) total++;
+      else if (/^\s*\S+\s+v\d/.test(line) && line.trim() && !line.startsWith("//")) {
+        total += 0;
+      }
+    }
+    const block = manifests.goMod.match(/require\s*\(([\s\S]*?)\)/);
+    if (block) total += block[1].split(/\r?\n/).filter((l) => /^\s*\S+\s+v\d/.test(l)).length;
+  }
+  return total;
 }
 function surfaceRiskLevel(name, active, findings) {
   if (!active) return { level: "none", reason: "No signals detected for this surface." };
@@ -13859,7 +14023,8 @@ async function generateOverview(options) {
   if (graph.surfaces.billing.active) monetization.push("Payments / billing detected (Stripe or similar)");
   if (graph.surfaces.aiLlm.active) monetization.push("AI / LLM usage detected (potential API-cost exposure)");
   if (graph.surfaces.cliPackage.active) monetization.push("CLI package (distributable tool)");
-  const businessRisks = findings.filter((f) => f.severity === "critical" || f.severity === "high").slice(0, 10).map((f) => ({
+  const severityRank = { critical: 0, high: 1, medium: 2, low: 3, warning: 4 };
+  const businessRisks = [...findings].sort((a, b) => (severityRank[a.severity] ?? 9) - (severityRank[b.severity] ?? 9)).slice(0, 10).map((f) => ({
     ruleId: f.ruleId,
     title: f.title,
     severity: f.severity,
@@ -13885,11 +14050,26 @@ async function generateOverview(options) {
   if (graph.ci?.workflowFiles?.length) {
     for (const wf of graph.ci.workflowFiles) {
       const raw = fs18.readFileSync(path21.join(targetDir, wf), "utf8");
+      let currentStepName;
       for (const line of raw.split(/\r?\n/)) {
-        const m = line.match(/^\s*-\s+(run|uses):/);
-        if (!m) continue;
-        const rest = line.slice(m[0].length).trim();
-        ciSteps.push(rest ? rest : m[1]);
+        const inline = line.match(/^\s*-\s+(run|uses):\s*(.*)$/);
+        if (inline) {
+          currentStepName = void 0;
+          const rest = inline[2].trim();
+          ciSteps.push(rest ? rest : inline[1]);
+          continue;
+        }
+        const named = line.match(/^\s*-\s+name:\s*(.*)$/);
+        if (named) {
+          currentStepName = named[1].trim() || void 0;
+          continue;
+        }
+        const cont = line.match(/^\s+(run|uses):\s*(.*)$/);
+        if (cont && currentStepName !== void 0) {
+          const rest = cont[2].trim();
+          ciSteps.push(rest ? rest : cont[1]);
+          continue;
+        }
       }
     }
   }
@@ -13915,7 +14095,7 @@ async function generateOverview(options) {
     },
     codeQuality: {
       tsconfig: fileExists("tsconfig.json", targetDir),
-      lintConfig: fileExists(".eslintrc.js", targetDir) || fileExists(".eslintrc.json", targetDir) || fileExists("eslint.config.js", targetDir),
+      lintConfig: Boolean(pkg?.scripts?.lint) || fileExists(".eslintrc.js", targetDir) || fileExists(".eslintrc.json", targetDir) || fileExists(".eslintrc.cjs", targetDir) || fileExists("eslint.config.js", targetDir) || fileExists("eslint.config.mjs", targetDir) || fileExists("biome.json", targetDir) || fileExists("ruff.toml", targetDir) || fileExists(".ruff.toml", targetDir) || Boolean(pkg?.eslintConfig),
       buildScript: Boolean(pkg?.scripts?.build),
       distBuilt: dirExists("dist", targetDir)
     },
@@ -13925,18 +14105,31 @@ async function generateOverview(options) {
       branch: gitBranch
     },
     dependencies: {
-      count: Object.keys(allDeps).length,
+      count: countManifestDeps(Object.keys(allDeps).length, {
+        cargoToml: [
+          graph.manifests.cargoToml ?? "",
+          ...graph.allFiles.filter((f) => /(^|\/)Cargo\.toml$/i.test(f) && f !== "Cargo.toml").map((f) => {
+            try {
+              return fs18.readFileSync(path21.join(targetDir, f), "utf8");
+            } catch {
+              return "";
+            }
+          })
+        ].join("\n") || void 0,
+        pyprojectToml: graph.manifests.pyprojectToml,
+        goMod: graph.manifests.goMod
+      }),
       notable
     }
   };
-  const hasWebEntrypoint = fileExists("index.html", targetDir) || fileExists("app/layout.tsx", targetDir) || fileExists("src/App.tsx", targetDir) || fileExists("pages/_app.tsx", targetDir) || fileExists("vite.config.js", targetDir) || fileExists("vite.config.ts", targetDir) || fileExists("next.config.js", targetDir) || fileExists("next.config.mjs", targetDir) || fileExists("next.config.ts", targetDir);
+  const hasWebEntrypoint = fileExists("index.html", targetDir) || fileExists("public/index.html", targetDir) || graph.allFiles.some((f) => /(^|\/)public\/[^/]+\.html$/i.test(f)) || graph.allFiles.some((f) => /(^|\/)server\.(mjs|cjs|js|ts)$/i.test(f) && /(^|\/)public\//i.test(f)) || fileExists("app/layout.tsx", targetDir) || fileExists("src/App.tsx", targetDir) || fileExists("pages/_app.tsx", targetDir) || fileExists("vite.config.js", targetDir) || fileExists("vite.config.ts", targetDir) || fileExists("next.config.js", targetDir) || fileExists("next.config.mjs", targetDir) || fileExists("next.config.ts", targetDir);
   const isCli = Boolean(pkg?.bin);
   const isDockerized = fileExists("Dockerfile", targetDir) || fileExists("docker-compose.yml", targetDir) || fileExists("compose.yaml", targetDir);
   const hasReadme = fileExists("README.md", targetDir) || fileExists("README", targetDir) || fileExists("README.txt", targetDir);
   const license = pkg?.license ?? "none";
   const positioning = (() => {
     if (isCli) return "developer-tool";
-    if (hasWebEntrypoint && graph.languages.includes("typescript")) return "end-user-app";
+    if (hasWebEntrypoint) return "end-user-app";
     if (isDockerized && !isCli && !hasWebEntrypoint) return "infrastructure";
     if (!isCli && !hasWebEntrypoint && graph.allFiles.some((f) => f.endsWith(".ts") || f.endsWith(".js")))
       return "library";
@@ -13987,8 +14180,8 @@ async function generateOverview(options) {
       sitemap: fileExists("sitemap.xml", targetDir) || fileExists("sitemap_index.xml", targetDir),
       htmlEntrypoint: hasWebEntrypoint
     },
-    analyticsPresence: false
-    // network detection not in scope for static overview; set via probe ring
+    analyticsPresence: { present: false, verified: false }
+    // heuristic/not-verified: static overview cannot detect analytics; only the probe ring can verify
   };
   const strengths = [];
   const concerns = [];
@@ -14034,27 +14227,31 @@ async function generateOverview(options) {
   }
   if (!development.ci.hasCI) {
     concerns.push("No CI configuration detected \u2014 no automated gating on push.");
-    recommendations.push("Add CI (GitHub Actions / similar) that runs `npx berry-check . --strict`.");
+    recommendations.push(`Add CI (GitHub Actions / similar) that runs \`${berryDisplayCommand()} . --strict\`.`);
   } else {
     strengths.push("CI configured \u2014 automated gating on push.");
   }
   if (!marketing.cliPackage && !marketing.publicEntrypoint) {
     recommendations.push("Clarify how users access this project (CLI, web, or library).");
   }
-  if (!marketing.docsPresence.changelog) {
-    recommendations.push("Add CHANGELOG.md \u2014 release history is a trust signal for adopters.");
+  if (!pkg?.private) {
+    if (!marketing.docsPresence.changelog) {
+      recommendations.push("Add CHANGELOG.md \u2014 release history is a trust signal for adopters.");
+    }
+    if (!marketing.docsPresence.contributing) {
+      recommendations.push("Add CONTRIBUTING.md \u2014 helps external contributors engage.");
+    }
+    if (!marketing.docsPresence.security) {
+      recommendations.push("Add SECURITY.md \u2014 documents vulnerability reporting policy.");
+    }
   }
-  if (!marketing.docsPresence.contributing) {
-    recommendations.push("Add CONTRIBUTING.md \u2014 helps external contributors engage.");
-  }
-  if (!marketing.docsPresence.security) {
-    recommendations.push("Add SECURITY.md \u2014 documents vulnerability reporting policy.");
-  }
-  if (!marketing.metadataCompleteness.repository) {
-    recommendations.push("Add repository URL to package.json \u2014 improves discoverability and trust.");
-  }
-  if (!marketing.metadataCompleteness.homepage) {
-    recommendations.push("Add homepage URL to package.json \u2014 project landing page for users.");
+  if (pkg && !pkg.private) {
+    if (!marketing.metadataCompleteness.repository) {
+      recommendations.push("Add repository URL to package.json \u2014 improves discoverability and trust.");
+    }
+    if (!marketing.metadataCompleteness.homepage) {
+      recommendations.push("Add homepage URL to package.json \u2014 project landing page for users.");
+    }
   }
   const mainSurface = surfaces.find((s) => s.active)?.name;
   const oneLiner = `A ${positioning} built with ${graph.languages.length ? graph.languages.join(", ") : "unknown language"}${mainSurface ? `, with ${mainSurface} surface active` : ""}.`;
@@ -14076,6 +14273,40 @@ async function generateOverview(options) {
   };
 }
 
+// src/overview/ui.ts
+function colorEnabled(env = process.env, isTTY = process.stdout.isTTY) {
+  if (env.NO_COLOR !== void 0 && env.NO_COLOR !== "") return false;
+  if (env.FORCE_COLOR !== void 0 && env.FORCE_COLOR !== "0") return true;
+  return Boolean(isTTY);
+}
+function ansiWrap(text, code, enabled = colorEnabled()) {
+  return enabled ? `\x1B[${code}m${text}\x1B[0m` : text;
+}
+var SEVERITY_CODES = {
+  critical: "31;1",
+  high: "31;1",
+  medium: "33",
+  low: "36",
+  warning: "90"
+};
+function severityColor(severity, text, enabled = colorEnabled()) {
+  return ansiWrap(text, SEVERITY_CODES[severity], enabled);
+}
+function compactLine(report) {
+  const dev = report.development;
+  const active = report.business.surfaces.filter((s) => s.active).map((s) => s.name).join(",");
+  const risks = report.business.risks.length;
+  return [
+    `berry-check overview ${report.targetDir}`,
+    dev.frameworks.length ? `frameworks: ${dev.frameworks.join(",")}` : null,
+    dev.languages.length ? `languages: ${dev.languages.join(",")}` : null,
+    active ? `surfaces: ${active}` : null,
+    risks ? `risks: ${risks}` : "risks: 0",
+    dev.ci.hasCI ? "ci: yes" : null,
+    `positioning: ${report.marketing.positioning}`
+  ].filter(Boolean).join(" \xB7 ");
+}
+
 // src/overview/formatters.ts
 var sep = "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500";
 function surfaceForRisk(ruleId) {
@@ -14095,35 +14326,45 @@ function toAgentRisk(f) {
     where: `${f.path}:${f.line}`
   };
 }
-function formatOverviewText(report) {
+function formatOverviewText(report, opts = {}) {
+  if (opts.compact || process.env.BERRYCHECK_COMPACT === "1") return compactLine(report);
+  const color = colorEnabled();
   const lines = [];
-  lines.push(`berry-check overview \u2014 ${report.targetDir}`);
-  lines.push(`Generated: ${report.timestamp} | Tool: berry-check ${report.version}`);
+  const name = report.targetDir.split("/").filter(Boolean).pop() ?? report.targetDir;
+  const detected = [
+    ...report.development.frameworks,
+    ...report.development.languages,
+    report.development.testInfrastructure.hasTests ? `tests: ${report.development.testInfrastructure.runners.join(", ") || "present"}` : null,
+    report.development.ci.hasCI ? "CI configured" : null
+  ].filter(Boolean);
+  lines.push(`  ${ansiWrap("berry-check overview", "1", color)} \u2014 ${name}  ${ansiWrap(`v${report.version}`, "90", color)}`);
+  lines.push(`  Generated: ${report.timestamp}`);
+  if (detected.length) lines.push(`  Detected: ${detected.join(" \xB7 ")}`);
+  lines.push(`  ${report.overall.oneLiner}`);
   lines.push("");
-  lines.push(`Overall: ${report.overall.oneLiner}`);
-  lines.push("");
-  lines.push("\u{1F4CB} Business");
-  lines.push(sep);
-  lines.push(`  ${report.business.summary}`);
-  if (report.business.monetization.length) {
-    lines.push("  Monetization: " + report.business.monetization.join("; "));
-  }
-  lines.push(`  Revenue exposure: ${report.business.revenueExposure}`);
-  lines.push("");
-  lines.push("  Surfaces:");
-  for (const s of report.business.surfaces) {
-    const mark = s.active ? "\u25CF" : "\u25CB";
-    lines.push(`    ${mark} ${s.name.padEnd(30)} [${s.riskLevel}] ${s.riskReason}`);
+  const activeSurfaces = report.business.surfaces.filter((s) => s.active);
+  if (activeSurfaces.length) {
+    lines.push("Business");
+    lines.push(sep);
+    for (const s of activeSurfaces) {
+      lines.push(`  \u25CF ${s.name.padEnd(12)} [${s.riskLevel}] ${s.riskReason}`);
+    }
+    if (report.business.monetization.length) lines.push(`  Monetization: ${report.business.monetization.join("; ")}`);
+    lines.push(`  Revenue exposure: ${report.business.revenueExposure}`);
+    lines.push("");
   }
   if (report.business.risks.length) {
-    lines.push("");
-    lines.push("  Top risks:");
-    for (const r of report.business.risks.slice(0, 6)) {
-      lines.push(`    - [${r.severity}] ${r.ruleId}: ${r.title} (${r.path}:${r.line})`);
+    lines.push(`Findings (${report.business.risks.length})`);
+    lines.push(sep);
+    for (const r of report.business.risks.slice(0, 10)) {
+      lines.push(`  ${severityColor(r.severity, r.severity.toUpperCase().padEnd(8), color)} ${r.title}`);
+      lines.push(`      ${r.path}:${r.line}`);
+      if (r.remediation) lines.push(`      Fix: ${r.remediation}`);
+      lines.push(`      ${r.ruleId} \xB7 berry-check explain ${r.ruleId}`);
     }
+    lines.push("");
   }
-  lines.push("");
-  lines.push("\u{1F6E0}\uFE0F  Development");
+  lines.push("Development");
   lines.push(sep);
   lines.push(`  ${report.development.summary}`);
   lines.push(`  Languages: ${report.development.languages.join(", ") || "none detected"}`);
@@ -14132,39 +14373,34 @@ function formatOverviewText(report) {
   lines.push(`  Tests: ${report.development.testInfrastructure.hasTests ? "yes" : "no"} (${report.development.testInfrastructure.runners.join(", ") || "none"})`);
   lines.push(`  CI: ${report.development.ci.hasCI ? "yes (" + report.development.ci.workflowFiles.join(", ") + ")" : "no"}`);
   lines.push(`  Code quality: tsconfig=${report.development.codeQuality.tsconfig ? "yes" : "no"}, lint=${report.development.codeQuality.lintConfig ? "yes" : "no"}, build=${report.development.codeQuality.buildScript ? "yes" : "no"}, dist built=${report.development.codeQuality.distBuilt ? "yes" : "no"}`);
-  lines.push(`  Git: branch=${report.development.git.branch ?? "unknown"}, last commit=${report.development.git.lastCommit ?? "none"}, uncommitted=${report.development.git.uncommittedChanges ? "yes" : "no"}`);
   lines.push(`  Dependencies: ${report.development.dependencies.count} total`);
-  if (report.development.dependencies.notable.length) {
-    lines.push(`  Notable: ${report.development.dependencies.notable.join("; ")}`);
-  }
+  if (report.development.dependencies.notable.length) lines.push(`  Notable: ${report.development.dependencies.notable.join("; ")}`);
   lines.push("");
-  lines.push("\u{1F4E3} Marketing / Positioning");
+  const gaps = [];
+  if (!report.marketing.readme) gaps.push("README missing");
+  if (report.marketing.license === "none") gaps.push("license missing");
+  if (!report.marketing.docsPresence.changelog) gaps.push("CHANGELOG.md missing");
+  if (!report.marketing.docsPresence.security) gaps.push("SECURITY.md missing");
+  lines.push("Marketing / Positioning");
   lines.push(sep);
   lines.push(`  ${report.marketing.summary}`);
+  if (report.marketing.publicEntrypoint) lines.push("  Public entrypoint: yes");
+  if (report.marketing.cliPackage) lines.push("  CLI package: yes");
+  if (report.marketing.dockerized) lines.push("  Dockerized: yes");
   lines.push(`  Discovery: ${report.marketing.discovery.join("; ")}`);
-  lines.push(`  Public entrypoint: ${report.marketing.publicEntrypoint ? "yes" : "no"}`);
-  lines.push(`  CLI package: ${report.marketing.cliPackage ? "yes" : "no"}`);
-  lines.push(`  Dockerized: ${report.marketing.dockerized ? "yes" : "no"}`);
-  lines.push(`  README: ${report.marketing.readme ? "yes" : "no"}`);
-  lines.push(`  License: ${report.marketing.license}`);
-  lines.push(`  Metadata: repository=${report.marketing.metadataCompleteness.repository ? "yes" : "no"}, homepage=${report.marketing.metadataCompleteness.homepage ? "yes" : "no"}, bugs=${report.marketing.metadataCompleteness.bugs ? "yes" : "no"}, license=${report.marketing.metadataCompleteness.license ? "yes" : "no"}`);
-  lines.push(`  Docs: changelog=${report.marketing.docsPresence.changelog ? "yes" : "no"}, contributing=${report.marketing.docsPresence.contributing ? "yes" : "no"}, security=${report.marketing.docsPresence.security ? "yes" : "no"}`);
-  lines.push(`  Web: robots.txt=${report.marketing.webSignals.robotsTxt ? "yes" : "no"}, sitemap=${report.marketing.webSignals.sitemap ? "yes" : "no"}`);
-  lines.push(`  Analytics: ${report.marketing.analyticsPresence ? "present" : "not assessed (static only)"}`);
+  if (gaps.length) lines.push(`  Gaps: ${gaps.join(" \xB7 ")}`);
   lines.push("");
-  lines.push("\u{1F4A1} Recommendations");
-  lines.push(sep);
   if (report.overall.recommendations.length) {
-    for (const r of report.overall.recommendations) {
-      lines.push(`  - ${r}`);
-    }
-  } else {
-    lines.push("  No major concerns. Ship it.");
+    lines.push("Next steps");
+    lines.push(sep);
+    for (const r of report.overall.recommendations.slice(0, 6)) lines.push(`  - ${r}`);
+    lines.push("");
   }
+  if (report.overall.strengths.length) lines.push(`Strengths: ${report.overall.strengths.join("; ")}`);
+  if (report.overall.concerns.length) lines.push(`Concerns: ${report.overall.concerns.join("; ")}`);
   lines.push("");
-  lines.push(`Strengths: ${report.overall.strengths.join("; ") || "none"}`);
-  lines.push(`Concerns: ${report.overall.concerns.join("; ") || "none"}`);
-  lines.push("");
+  lines.push(`  Tip: ${ansiWrap(`${berryDisplayCommand()} .`, "36", color)} runs the full scan/gate (findings + verdict); overview is the fast native summary.`);
+  lines.push(`  Static analysis \u2014 not a security certification.`);
   return lines.join("\n");
 }
 function formatOverviewJson(report) {
@@ -14231,7 +14467,7 @@ function formatOverviewAgent(report) {
         id: "overview:gate-not-run",
         check: "gate",
         reason: "external adapters and gate verdict require scan",
-        howToVerify: "Run `npx berry-check scan <target-dir> --format agent` for external-adapter results and the gate verdict.",
+        howToVerify: `Run \`${berryDisplayCommand()} scan <target-dir> --format agent\` for external-adapter results and the gate verdict.`,
         source: "berry-check"
       }
     ],
@@ -14250,6 +14486,21 @@ function withGlobalTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
   });
+}
+async function runSyftSbom(graph, config, options, format) {
+  const syft = ADAPTER_REGISTRY.find((a) => a.id === "syft");
+  if (!syft) return void 0;
+  const { resolved } = await resolveAdapterExec(syft, graph, config, options);
+  if (!resolved) return void 0;
+  const timeout = getTimeout2(syft, config);
+  const res = await execBinary(
+    resolved.command,
+    ["dir", graph.rootDir, "-o", format, "--file", "-"],
+    graph.rootDir,
+    timeout
+  );
+  if (res.timedOut || res.spawnError || !res.stdout.trim()) return void 0;
+  return res.stdout.trim();
 }
 async function runScan(options) {
   const startedAt = Date.now();
@@ -14374,6 +14625,13 @@ async function runScan(options) {
       aiReview = await runAiReview(generated.pack);
     }
   }
+  let sbomOutput;
+  if (options.sbom) {
+    const output = await runSyftSbom(graph, config, options, options.sbom);
+    if (output) {
+      sbomOutput = { format: options.sbom, output };
+    }
+  }
   const planConformance = verifyPlanContract(
     rootDir,
     filteredFindings,
@@ -14412,6 +14670,7 @@ async function runScan(options) {
       unverifiedCount: filteredUnverified.length,
       runtimeRemindersCount: filteredReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...suppressedCount > 0 ? { suppressedCount } : {}
     },
     findings: filteredFindings,
@@ -14425,7 +14684,8 @@ async function runScan(options) {
       invariants: planConformance.invariants
     } : void 0,
     auditPackPath,
-    aiReview
+    aiReview,
+    ...sbomOutput ? { sbom: sbomOutput } : {}
   };
 }
 function confinePathToWorkspace(rootReal, requested) {
@@ -14560,6 +14820,7 @@ async function runCheckFiles(rootDirInput, files, options = {}) {
       unverifiedCount: 0,
       runtimeRemindersCount: nativeRes.runtimeReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...suppressedCount > 0 ? { suppressedCount } : {}
     },
     findings,
@@ -14673,6 +14934,13 @@ export {
  *
  * Never swallows network/API failures as a clean scan: returns an explicit
  * status ('ok' | 'offline' | 'error') so the gate reports honest unverified gaps.
+ */
+/**
+ * @license SPDX-License-Identifier: Apache-2.0
+ * How to invoke berry-check in user-facing instructions. Enterprises that
+ * ban `npx` (no implicit fetching/execution) set BERRYCHECK_NO_NPX=1 or
+ * BERRYCHECK_ALLOW_NPX=0; instructions then use the installed `berry-check`
+ * binary directly. Default keeps the zero-install `npx berry-check` form.
  */
 /**
  * @license
@@ -14802,6 +15070,13 @@ export {
  *
  * `berry-check overview` report generator: capability graph + native analyzers
  * only. Fast path — no external binaries, no network, no heavy adapters.
+ */
+/**
+ * @license SPDX-License-Identifier: Apache-2.0
+ * Pure rendering helpers for overview/scan pretty output. No I/O.
+ * Color follows NO_COLOR / FORCE_COLOR / isTTY precedence (clig.dev):
+ * NO_COLOR wins, then FORCE_COLOR, then TTY detection. Never color-only:
+ * every colored status also carries a text label.
  */
 /**
  * @license SPDX-License-Identifier: Apache-2.0

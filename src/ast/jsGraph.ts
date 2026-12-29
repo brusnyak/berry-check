@@ -857,14 +857,26 @@ export function parseJsModule(
         const arg0 = args[0];
         // Safe literal URL?
         if (!getStringLiteral(arg0)) {
-          const argPath = memberPath(arg0);
+          // Unwrap trivial wrappers so `fetch(String(req.query.url))` is traced
+          // back to the untrusted source inside `String(...)`. Aliased forms
+          // (`const u = String(req.query.url); fetch(u)`) are already tracked
+          // via taintedUrlVars in Pass 1.
+          let traceArg = arg0;
+          if (
+            traceArg.type === 'CallExpression' &&
+            traceArg.arguments?.[0] &&
+            /^(?:String|Number)$/i.test(memberPath(traceArg.callee))
+          ) {
+            traceArg = traceArg.arguments[0];
+          }
+          const argPath = memberPath(traceArg);
           const tainted = argPath ? taintedUrlVars.get(argPath) : undefined;
           const isDirectUntrusted = UNTRUSTED_SOURCE_RE.test(argPath);
           const isSanitized = argPath ? sanitizedUrls.has(argPath) : false;
 
           let templateTaintedSource: string | null = null;
-          if (arg0.type === 'TemplateLiteral') {
-            for (const expr of arg0.expressions ?? []) {
+          if (traceArg.type === 'TemplateLiteral') {
+            for (const expr of traceArg.expressions ?? []) {
               const ep = memberPath(expr);
               if (UNTRUSTED_SOURCE_RE.test(ep) || (ep && taintedUrlVars.has(ep) && !sanitizedUrls.has(ep))) {
                 templateTaintedSource = taintedUrlVars.get(ep)?.sourceExpr ?? ep;

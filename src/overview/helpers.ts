@@ -68,12 +68,37 @@ export function detectTestRunners(
   for (const [dep, label] of Object.entries(runnerMap)) {
     if (dep in deps) runners.push(label);
   }
-  const hasTestFiles = allFiles.some((f) =>
-    /\.(test|spec)\.(ts|tsx|js|jsx|py|go|rs)$/i.test(f) ||
+  const testFileList = allFiles.filter((f) =>
+    /\.(test|spec)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|py|go|rs)$/i.test(f) ||
     /(^|\/)(tests?|__tests__)\//i.test(f)
   );
-  if (!runners.length && hasTestFiles) runners.push('unknown-runner');
-  return { hasTests: runners.length > 0, runners, testFiles: hasTestFiles ? 1 : 0 };
+  const hasTestFiles = testFileList.length > 0;
+  if (pkg?.scripts?.test && typeof pkg.scripts.test === 'string') {
+    const script = String(pkg.scripts.test);
+    const inferred =
+      /\bvitest\b/.test(script) ? 'vitest' :
+      /\bjest\b/.test(script) ? 'jest' :
+      /\bmocha\b/.test(script) ? 'mocha' :
+      /\bnode\s+--test\b/.test(script) ? 'node:test' :
+      /\bpytest\b/.test(script) ? 'pytest' :
+      /\bcargo test\b/.test(script) ? 'cargo test' : null;
+    if (inferred && !runners.includes(inferred)) runners.push(inferred);
+    else if (!runners.length) runners.push('npm test');
+  }
+  // Polyglot repos can have several runners: collect every signal.
+  if (allFiles.some((f) => /(^|\/)Cargo\.toml$/i.test(f)) && allFiles.some((f) => f.endsWith('.rs')) && !runners.includes('cargo test')) {
+    runners.push('cargo test');
+  }
+  if (allFiles.some((f) => /(^|\/)go\.mod$/i.test(f)) && !runners.includes('go test')) runners.push('go test');
+  const jsTestFile =
+    testFileList.find((f) => /\.(mjs|cjs)$/i.test(f)) ??
+    testFileList.find((f) => /\.(js|ts|mts|cts)$/i.test(f));
+  if (jsTestFile && !runners.some((r) => ['vitest','jest','mocha','node:test','npm test'].includes(r))) {
+    runners.push(/\.(mjs|cjs)$/i.test(jsTestFile) ? 'node:test' : 'unknown-runner');
+  } else if (!runners.length && hasTestFiles) {
+    runners.push('unknown-runner');
+  }
+  return { hasTests: runners.length > 0 || hasTestFiles, runners, testFiles: testFileList.length };
 }
 
 /** Notable deps that signal business/domain intent. */
@@ -106,6 +131,42 @@ export function notableDeps(pkg: any): string[] {
     if (dep in deps) found.push(`${dep} (${label})`);
   }
   return found.slice(0, 12);
+}
+
+/** Count direct dependencies across npm / Cargo / pyproject / go.mod manifests. */
+export function countManifestDeps(
+  npmDeps: number,
+  manifests: { cargoToml?: string; pyprojectToml?: string; goMod?: string },
+): number {
+  let total = npmDeps;
+  if (manifests.cargoToml) {
+    const names = new Set<string>();
+    for (const part of manifests.cargoToml.split(/^\s*\[/m)) {
+      if (/^(workspace\.dependencies|dependencies|dev-dependencies|build-dependencies)\s*\]/i.test(part.trim())) {
+        for (const line of part.split(/\r?\n/)) {
+          const m = line.match(/^\s*([A-Za-z0-9_-]+)\s*(=|\.)/);
+          if (m) names.add(m[1].toLowerCase());
+        }
+      }
+    }
+    total += names.size;
+  }
+  if (manifests.pyprojectToml) {
+    const depsMatch = manifests.pyprojectToml.match(/dependencies\s*=\s*\[([\s\S]*?)\]/i);
+    if (depsMatch) total += (depsMatch[1].match(/["'][A-Za-z0-9_.-]+/g) ?? []).length;
+  }
+  if (manifests.goMod) {
+    for (const line of manifests.goMod.split(/\r?\n/)) {
+      if (/^\s*require\s+\S+/.test(line) && !/^\s*require\s*\($/.test(line)) total++;
+      else if (/^\s*\S+\s+v\d/.test(line) && line.trim() && !line.startsWith('//')) {
+        // lines inside require ( ... ) blocks
+        total += 0; // handled below via block count to avoid double-count single-line
+      }
+    }
+    const block = manifests.goMod.match(/require\s*\(([\s\S]*?)\)/);
+    if (block) total += block[1].split(/\r?\n/).filter((l) => /^\s*\S+\s+v\d/.test(l)).length;
+  }
+  return total;
 }
 
 export function surfaceRiskLevel(
