@@ -41,6 +41,6 @@ jobs:
           echo "sarif_path=/tmp/berrycheck.sarif" >> $GITHUB_OUTPUT
 
       - name: Upload SARIF to GitHub code-scanning
-        uses: github/codeql-action/upload-sarif@0e495b7a5bf996daed051d9a9f9f0f8da91e65ec # v3.26.2
+        uses: github/codeql-action/upload-sarif@429e1977040da7a23b6822b13c129cd1ba93dbb2 # v3.26.2 (pin refreshed: previous SHA no longer resolvable upstream)
         with:
           sarif_file: /tmp/berrycheck.sarif

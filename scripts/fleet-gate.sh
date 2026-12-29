@@ -3,7 +3,7 @@
 # Enforcement for docs/PI-FLEET.md load gate. Exit 1 = HOLD (prints reasons).
 # Checks: uptime>=15min, 1-min load < 2*cores, live berry Pi writers < 2,
 # gateway key health (if gateway up), and key collision with ANY running
-# pi process (argv --api-key fingerprinted by sha256; values never printed).
+# pi process (argv api-key fingerprinted by sha256; values never printed).
 set -u
 KEY=""
 while [ $# -gt 0 ]; do
