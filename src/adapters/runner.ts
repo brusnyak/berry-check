@@ -50,6 +50,28 @@ export interface ResolveFallbackOptions {
   fallbackCommands?: string[];
 }
 
+/**
+ * Whether tier-3 fallback runners (npx/uvx/pipx/go run) may execute to fetch
+ * missing adapters. `--offline` fails closed: no fallback downloads at all
+ * (local PATH/project binaries and the verified cache still run), matching
+ * the documented "never download missing binaries" contract. `--no-download`
+ * intentionally does NOT disable fallbacks (npx fallbacks are its point);
+ * `--no-allow-npx` disables them explicitly.
+ */
+export function fallbackAllowed(
+  options: { allowNpx?: boolean; allowNpxExplicit?: boolean; offline?: boolean },
+  config: { allowNpx?: boolean }
+): boolean {
+  if (options.offline) return false;
+  // Explicit CLI flag wins; then project config (.berrycheck.json allowNpx);
+  // then the enterprise no-npx environment switch; then the CLI default.
+  // (Previously CLI default `true` silently overrode config `false`.)
+  if (options.allowNpxExplicit) return options.allowNpx !== false;
+  if (options.allowNpx === false || config.allowNpx === false) return false;
+  if (process.env.BERRYCHECK_NO_NPX === '1' || process.env.BERRYCHECK_ALLOW_NPX === '0') return false;
+  return Boolean(options.allowNpx || config.allowNpx);
+}
+
 function findLocalBinary(binary: string, rootDir: string): string | null {
   const home = os.homedir();
   const candidates: string[] = [

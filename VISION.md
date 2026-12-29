@@ -65,7 +65,7 @@ It is intentionally **not** a bloated all-in-one compiler, custom C parser, or A
 | **4. Inner Dev Loop** | **Live** (`check-files --format agent`, `oxlint`, `biome`, `tsc`, `ruff`, `clippy`, `clang-tidy`/`cppcheck`) | Optional faster targeted single-file routing for Python/C/Go inside `check-files` |
 | **5. Pre-Ship Gate & CI/CD** | **Live** (honest `not assessed`/`unverified` gating, `valueDigest`, SARIF, 31 adapters) | Expand non-JS billing/AI checks only via reliable language-native tools or Opengrep packs; keep `unverified` whenever absent |
 | **6. Artifact & Deploy Hygiene** | **Live** (`trivy`, `kubeconform`, `hadolint`, `shellcheck`, Compose `:latest`/`healthcheck`/`0.0.0.0`, CI SHA pins) | Extend automated upstream pin refresh to `osv-scanner`, `kubeconform`, `hadolint`, and `shellcheck`; add Helm/Kustomize schema validation only if needed |
-| **7. Post-Deploy Verification** | **Not built yet** (deferred out of static core) | Separate explicit opt-in `probe` command (`/healthz`/`/readyz`, TLS validity, unsigned webhook rejection test, container restart/OOM check, rollback dry-run) |
+| **7. Post-Deploy Verification** | **Built** (`probe` command extending Checkly) | `npx berry-check probe <url> [--checkly]` generates Checkly check config (uptime, TLS expiry, unsigned webhook rejection), validates schema, writes `.berrycheck/checks.json`. `--checkly` pushes to Checkly only when `CHECKLY_API_KEY` is set; no key → `unverifiedChecks`, never a silent skip. Opt-in only, never implicit in static `scan`. Remaining: container restart/OOM check, rollback dry-run, browser checks. |
 | **Official `npx` Distribution** | **Partial** (8 official npm tools on `npx`, 4 SHA-pinned binaries + weekly `.github/workflows/refresh-pins.yml`) | Open upstream `optionalDependencies` + OIDC `--provenance` RFC/PRs starting with `opengrep`, `gitleaks`, and `osv-scanner` |
 
 ---
@@ -187,7 +187,7 @@ npx berry-check roast <spec.md> --repro --oss-only
 
 ## 9. Multi-Language Companion, A to Z: What Runs, What Is Honest
 
-One command (`npx berry-check .`) detects the stack and runs only analyzers that can actually assess that language. Anything not assessed says so in `unverifiedChecks` — it never prints a false `clean`.
+`npx berry-check .` (no flags) prints the business / development / marketing overview and exits 0 — it does not run the governance gate. To detect the stack and run analyzers with a `GO` / `CONDITIONAL GO` / `NO-GO` verdict, use `npx berry-check scan .` or add any gate flag to the bare command. Anything not assessed says so in `unverifiedChecks` — it never prints a false `clean`.
 
 | Stack | Detected today | Runs natively / via adapters | Honest gap |
 |---|---|---|---|
@@ -198,7 +198,7 @@ One command (`npx berry-check .`) detects the stack and runs only analyzers that
 | C / C++ | Yes (explicit) | `clang-tidy` / `cppcheck` when installed | Without them: `not assessed` + `unverified`; no bundled C parser by design |
 | Shell | Yes | `shellcheck` when installed | Skipped shellcheck on shell files always surfaces as unverified |
 | Containers / IaC | Yes | `trivy`, `hadolint`, `kubeconform`, Compose hygiene rules (`:latest`, healthcheck, wildcard binds) | Helm/Kustomize schema validation only if a real need appears |
-| AI / LLM & MCP apps (cross-cutting) | Yes | MCP boundary/tool-poisoning checks, AI cost/DoW loops, `ai-shipcheck`, opt-in `promptfoo`/`garak` | Runtime behaviour needs Stage 7 probes (not built yet) |
+| AI / LLM & MCP apps (cross-cutting) | Yes | MCP boundary/tool-poisoning checks, AI cost/DoW loops, `ai-shipcheck`, opt-in `promptfoo`/`garak`, Stage 7 `probe` (uptime/TLS/webhook checks extending Checkly) | Native analyzer recall is regex-limited (webhook idempotency, agent loops, MCP stdio pollution, CORS+credentials not yet caught); runtime behaviour needs Stage 7 probes. |
 
 Adding a language means: detection + a proven native tool or taint pack + a regression fixture proving it fires and stays quiet when clean + `unverified` behaviour when the tool is absent. No detection without evidence, no `clean` without an analyzer.
 
@@ -214,6 +214,7 @@ These rules exist because each was learned from a real failure:
 4. **Deterministic tests.** Test files that share `dist/` or the adapter bin-cache run serially (`fileParallelism: false`); parallel flakes are bugs, not weather.
 5. **Release is tag-gated.** Pushing `main` runs CI only. Pushing a `v*` tag whose tests pass publishes to npm (`needs: test`). After publishing, verify `npm view berry-check version` — registry propagation can take a few minutes.
 6. **Evidence before claims.** “Done” requires quoted lint/test/build output plus a live scan on at least two real projects (e.g. this repo + `nina`, `nina-2.0-`, `always-near-you`). Local-only passes that CI never ran are labelled unverified.
+7. **Recall limits are documented, not hidden.** Native billing/AI/MCP/auth analyzers are regex-based and miss business-logic issues (webhook `event.id` idempotency, unbounded agent loops, MCP stdio pollution, CORS+credentials, generic secrets). External adapters (gitleaks, trivy, ai-shipcheck) carry the heavy recall load. See `docs/ENTERPRISE-ASSESSMENT.md` for the seeded-fixture recall measurement and the changes required before berry-check is suitable as a sole enterprise ship-gate.
 
 Reproduce the full loop anywhere:
 
@@ -223,3 +224,22 @@ node dist/cli.js . --strict --oss-only --format sarif   # pre-ship gate
 node dist/cli.js <other-repo> --format json             # verify on a real second repo
 npm pack --dry-run                                      # verify shipped contents
 ```
+
+---
+
+## 11. Enforcement & Adoption Ladder — the Ideal Path (2026-12-29)
+
+Today nothing *enforces* berry-check anywhere: every run is opt-in, so the gate only protects repos whose owners already care. The ideal state is a ladder where each rung raises the cost of bypassing, without the tool pretending it can flip repo settings itself:
+
+| Rung | Mechanism | Bypass cost | Status |
+|---|---|---|---|
+| 0. Dogfood | This repo's own CI gate blocks on findings (`berrycheck.yml`, no `|| true` swallowing) | None — example only | Live |
+| 1. Local hook | `berry-check init --hooks` pre-commit gate on changed files | `--no-verify` | Live |
+| 2. Advisory CI | `init --ci` SHA-pinned workflow + SARIF upload to code scanning | Ignore the PR annotation | Live |
+| 3. Required check | Branch protection: require status check **"BerryCheck ship gate"** on `main` (Settings → Branches → Add rule; this step is repo-admin-only by design) | Admin override | Documented below |
+| 4. Committed policy | `.berrycheck.json` with `failOn`, `strict`, `allowNpx: false` reviewed like code; `--baseline` ratchet so findings can only shrink | PR review of the policy file itself | Live |
+| 5. Org platform | Internal registry pinned install (`npm i -D berry-check@x.y.z`), CI image/container with adapters preinstalled, reusable workflow, Renovate-pin bumps | Leaving the org template | Roadmap |
+
+**Ideal path to v0.5+:** (1) ship a reusable GitHub Action (`action.yml`) so rung 2→3 is a 5-line adoption; (2) publish a container image with pinned adapter binaries for air-gapped estates (the `npm ci --omit=dev` + `--offline` path in README is today's answer); (3) migrate npm publish from `NPM_TOKEN` to Trusted Publishing/OIDC + `--provenance` (§7); (4) keep the upstream `optionalDependencies` RFC (§7) as the long-term fix for pinned scanner binaries; (5) agent-facing enforcement: MCP server + `init --agent` templates so coding agents run the gate before proposing a ship, with `--diff` scope keeping the inner loop fast.
+
+**Non-goals:** berry-check will not phone home for adoption telemetry, will not flip branch-protection settings via API token, and will not block releases by itself — enforcement lives in the host repo's platform settings, the tool just makes the check exist, be fast, and be honest when it cannot run (`unverified`, never fake `clean`).

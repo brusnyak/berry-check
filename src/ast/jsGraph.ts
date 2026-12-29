@@ -89,6 +89,7 @@ export interface TaintHit {
   snippet: string;
   evidenceChain: string[];
   detail?: string;
+  toolPattern?: boolean;
 }
 
 export interface AuthAstHit {
@@ -856,14 +857,26 @@ export function parseJsModule(
         const arg0 = args[0];
         // Safe literal URL?
         if (!getStringLiteral(arg0)) {
-          const argPath = memberPath(arg0);
+          // Unwrap trivial wrappers so `fetch(String(req.query.url))` is traced
+          // back to the untrusted source inside `String(...)`. Aliased forms
+          // (`const u = String(req.query.url); fetch(u)`) are already tracked
+          // via taintedUrlVars in Pass 1.
+          let traceArg = arg0;
+          if (
+            traceArg.type === 'CallExpression' &&
+            traceArg.arguments?.[0] &&
+            /^(?:String|Number)$/i.test(memberPath(traceArg.callee))
+          ) {
+            traceArg = traceArg.arguments[0];
+          }
+          const argPath = memberPath(traceArg);
           const tainted = argPath ? taintedUrlVars.get(argPath) : undefined;
           const isDirectUntrusted = UNTRUSTED_SOURCE_RE.test(argPath);
           const isSanitized = argPath ? sanitizedUrls.has(argPath) : false;
 
           let templateTaintedSource: string | null = null;
-          if (arg0.type === 'TemplateLiteral') {
-            for (const expr of arg0.expressions ?? []) {
+          if (traceArg.type === 'TemplateLiteral') {
+            for (const expr of traceArg.expressions ?? []) {
               const ep = memberPath(expr);
               if (UNTRUSTED_SOURCE_RE.test(ep) || (ep && taintedUrlVars.has(ep) && !sanitizedUrls.has(ep))) {
                 templateTaintedSource = taintedUrlVars.get(ep)?.sourceExpr ?? ep;
@@ -1023,16 +1036,21 @@ export function parseJsModule(
     // F. Unbounded while loop calling tool/LLM
     if (callsLlm && node.type === 'WhileStatement') {
       const bodyText = source.slice(node.start ?? 0, node.end ?? 0);
-      if (/tool|function_call|tool_calls/i.test(bodyText)) {
-        const hasCap = /maxSteps|max_steps|maxIterations|max_iterations|maxTurns|MAX_TURNS|steps\s*<\s*\d+|iteration\s*<\s*\d+/i.test(bodyText);
-        if (!hasCap) {
-          taintHits.push({
-            rule: 'ai-unbounded-loop',
-            line,
-            snippet: sliceSnippet(source, node),
-            evidenceChain: [`${file}:${line} runs while-loop over tool calls without a max-steps guard`],
-          });
-        }
+      const hasToolPattern = /tool|function_call|tool_calls/i.test(bodyText);
+      const hasCap = /maxSteps|max_steps|maxIterations|max_iterations|maxTurns|MAX_TURNS|steps\s*<\s*\d+|iteration\s*<\s*\d+/i.test(bodyText);
+      if (!hasCap) {
+        taintHits.push({
+          rule: 'ai-unbounded-loop',
+          line,
+          snippet: sliceSnippet(source, node),
+          evidenceChain: [
+            `${file}:${line} runs while-loop without a max-steps guard${hasToolPattern ? ' over tool calls' : ' in an LLM-handling module'}`,
+          ],
+          detail: hasToolPattern
+            ? `Agent loop executes tool calls inside while-loop without iteration limit`
+            : `While-loop in LLM-handling module lacks iteration limit — potential unbounded agent loop`,
+          toolPattern: hasToolPattern,
+        });
       }
     }
   });

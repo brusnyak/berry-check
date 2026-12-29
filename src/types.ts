@@ -147,6 +147,8 @@ export interface CliOptions {
     | 'plan'
     | 'roast'
     | 'mcp'
+    | 'probe'
+    | 'overview'
     | 'help'
     | 'version';
   targetDir: string;
@@ -160,6 +162,8 @@ export interface CliOptions {
   strict: boolean;
   exec: boolean;
   allowNpx: boolean;
+  /** True when --allow-npx/--no-allow-npx was passed explicitly (beats config/env). */
+  allowNpxExplicit?: boolean;
   ossOnly: boolean;
   auditPack: boolean;
   auditPackDir: string;
@@ -179,6 +183,12 @@ export interface CliOptions {
   initChecklist?: boolean;
   adapters?: string[];
   categories?: string[];
+  probeUrl?: string;
+  checkly?: boolean;
+  fixPlan?: boolean;
+  overview?: string;
+  compact?: boolean;
+  sbom?: string;
 }
 
 export type PlanSurface = SurfaceName | 'supplyChain' | 'egress' | 'iacContainer';
@@ -363,6 +373,8 @@ export interface ScanReport {
     runtimeRemindersCount: number;
     deduplicatedCount: number;
     suppressedCount?: number;
+    /** Mean of assessed category scores; null when nothing was assessed. */
+    overallScore?: number | null;
   };
   findings: Finding[];
   unverifiedChecks: UnverifiedCheck[];
@@ -376,6 +388,7 @@ export interface ScanReport {
   };
   auditPackPath?: string;
   aiReview?: string;
+  sbom?: { format: string; output: string };
 }
 
 export interface AdapterRunResult {

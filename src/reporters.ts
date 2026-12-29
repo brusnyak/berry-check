@@ -5,6 +5,8 @@
 
 import path from 'node:path';
 import { safeReadText } from './context.ts';
+import { normalizedFindingClass } from './dedup.ts';
+import { berryDisplayCommand } from './command.ts';
 import type { CategoryScore, Finding, ScanReport } from './types.ts';
 
 const MAX_PRETTY_FINDINGS = 15;
@@ -154,7 +156,7 @@ export function deriveRootCauseKey(f: Finding): string {
   ) {
     return `${f.ruleId}::${f.path}`;
   }
-  return `${f.ruleId}::${f.path}`;
+  return `${normalizedFindingClass(f)}::${f.path}`;
 }
 
 export function groupFindingsByRootCause(findings: Finding[]): RootCauseGroup[] {
@@ -192,21 +194,29 @@ export function groupFindingsByRootCause(findings: Finding[]): RootCauseGroup[] 
   return Array.from(groups.values());
 }
 
+export function progressBar(score: number | null, width = 16): string {
+  if (score === null) return '·'.repeat(width);
+  const filled = Math.round((Math.max(0, Math.min(100, score)) / 100) * width);
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
 function formatCategoryRow(c: CategoryScore): string {
   const name = c.category.padEnd(30);
+  const bar = progressBar(c.score);
+  const scoreStr = c.score === null ? ' n/a' : String(c.score).padStart(4);
   if (c.status === 'clean') {
-    return `    ${name} ${ansi('✓  clean', '32')}`;
+    return `    ${name} ${ansi(bar + scoreStr, '32')} ${ansi('✓  clean', '32')}`;
   }
   if (c.status === 'not assessed') {
-    return `    ${name} ${ansi('○  not assessed', '90')}`;
+    return `    ${name} ${ansi('·'.repeat(16) + ' n/a', '90')} ${ansi('○  not assessed', '90')}`;
   }
   if (c.status === 'n/a') {
-    return `    ${name} ${ansi('–  n/a', '90')}`;
+    return `    ${name} ${ansi(bar + scoreStr, '90')} ${ansi('–  n/a', '90')}`;
   }
   const noun = c.findingsCount === 1 ? 'finding' : 'findings';
   const blockingNote = c.blockingCount > 0 ? ` (${c.blockingCount} blocking)` : '';
   const statusStr = `✗  ${c.findingsCount} ${noun}${blockingNote}`;
-  return `    ${name} ${ansi(statusStr, c.blockingCount > 0 ? '31;1' : '33')}`;
+  return `    ${name} ${ansi(bar + scoreStr, c.blockingCount > 0 ? '31;1' : '33')} ${ansi(statusStr, c.blockingCount > 0 ? '31;1' : '33')}`;
 }
 
 export function formatPrettyReport(report: ScanReport): string {
@@ -217,13 +227,17 @@ export function formatPrettyReport(report: ScanReport): string {
       ? ansi(' GO ', '42;30;1')
       : report.verdict === 'CONDITIONAL GO'
         ? ansi(' CONDITIONAL GO ', '43;30;1')
-        : ansi(' NO-GO ', '41;37;1');
+        : report.verdict === 'ERROR'
+          ? ansi(' ERROR ', '45;37;1')
+          : ansi(' NO-GO ', '41;37;1');
 
   const repoName = path.basename(report.targetDir) || report.targetDir;
   const metaTail = ansi(`v${report.version} · --${report.scope} · ${report.durationMs} ms`, '90');
 
   lines.push('');
-  lines.push(`  ${badgeText}  ${ansi(repoName, '1')}  ${metaTail}`);
+  const overallScore = report.summary.overallScore;
+  const scoreText = overallScore === null || overallScore === undefined ? '' : `  ${overallScore}/100 assessed`;
+  lines.push(`  ${badgeText}${scoreText}  ${ansi(repoName, '1')}  ${metaTail}`);
   lines.push(`  ${ansi(DIVIDER, '90')}`);
 
   const stackParts = [...report.capabilities.frameworks, ...report.capabilities.languages];
@@ -321,7 +335,7 @@ export function formatPrettyReport(report: ScanReport): string {
     }
 
     lines.push(
-      `  ${ansi('Tip:', '90')} Run ${ansi('npx berry-check explain <rule-id>', '36')} for rationale and fix examples.`
+      `  ${ansi('Tip:', '90')} Run ${ansi(`${berryDisplayCommand()} explain <rule-id>`, '36')} for rationale and fix examples.`
     );
     lines.push('');
   }
@@ -356,7 +370,11 @@ export function formatPrettyReport(report: ScanReport): string {
   // Verdict Summary
   lines.push(`  ${ansi('Verdict', '1')}`);
   lines.push(`  ${ansi(DIVIDER, '90')}`);
-  if (report.summary.blockingCount > 0) {
+  if (report.verdict === 'ERROR') {
+    lines.push(
+      `  ${ansi('✗', '35;1')} Nothing was assessed (no files found in target) -> ERROR (exit 2). Point berry-check at a source directory.`
+    );
+  } else if (report.summary.blockingCount > 0) {
     lines.push(
       `  ${ansi('✗', '31;1')} ${report.summary.blockingCount} blocking issue(s) (>= ${report.failOn}) force NO-GO (exit 1).`
     );
@@ -544,7 +562,30 @@ export function formatSarifReport(report: ScanReport): string {
 
 export function formatAgentReport(report: ScanReport): string {
   const failThreshold = SEVERITY_ORDER[report.failOn] ?? 4;
-  const rootCauseGroups = groupFindingsByRootCause(report.findings);
+  const rootCauseGroups = groupFindingsByRootCause(report.findings).sort((a, b) => {
+    const aBlock = (SEVERITY_ORDER[a.severity] ?? 0) >= failThreshold ? 1 : 0;
+    const bBlock = (SEVERITY_ORDER[b.severity] ?? 0) >= failThreshold ? 1 : 0;
+    if (bBlock !== aBlock) return bBlock - aBlock;
+    const sevDiff = (SEVERITY_ORDER[b.severity] ?? 0) - (SEVERITY_ORDER[a.severity] ?? 0);
+    if (sevDiff !== 0) return sevDiff;
+    return b.count - a.count;
+  });
+  const topActions = rootCauseGroups.slice(0, 3).map((g) => ({
+    ruleId: g.ruleId,
+    severity: g.severity,
+    blocking: (SEVERITY_ORDER[g.severity] ?? 0) >= failThreshold,
+    count: g.count,
+    title: g.title,
+    locations: g.locations.slice(0, 5),
+    exactFix: g.exactFix ?? g.remediation,
+    verifyCmd: `${berryDisplayCommand()} check-files ${g.locations[0]?.split(':')[0] ?? '.'} --format agent`,
+  }));
+  const blockingFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold);
+  const warningFindings = report.findings.filter((f) => (SEVERITY_ORDER[f.severity] ?? 0) < failThreshold);
+  const visibleIssues = [...blockingFindings, ...warningFindings.slice(0, 25)];
+  const omittedIssuesCount = Math.max(0, report.findings.length - visibleIssues.length);
+  const filesToTouch = Array.from(new Set(blockingFindings.map((f) => f.path))).sort().slice(0, 15);
+  const nextCommands = Array.from(new Set(report.unverifiedChecks.map((u) => u.howToVerify))).slice(0, 5);
   const toolsRan = report.adapters.filter((a) => a.ran).map((a) => a.id);
   const valueDigest = {
     toolsRan,
@@ -567,9 +608,12 @@ export function formatAgentReport(report: ScanReport): string {
     suppressedCount: report.summary.suppressedCount ?? 0,
     unverifiedCount: report.summary.unverifiedCount,
     valueDigest,
+    topActions,
+    filesToTouch,
+    nextCommands,
     ...(report.planContract ? { planContract: report.planContract } : {}),
     rootCauseGroups,
-    issues: report.findings.map((f) => ({
+    issues: visibleIssues.map((f) => ({
       ruleId: f.ruleId,
       severity: f.severity,
       blocking: (SEVERITY_ORDER[f.severity] ?? 0) >= failThreshold,
@@ -578,9 +622,10 @@ export function formatAgentReport(report: ScanReport): string {
       ...(f.evidenceChain?.length ? { chain: f.evidenceChain } : {}),
       why: f.description,
       exactFix: f.exactFix ?? f.remediation,
-      verifyCmd: `npx berry-check check-files ${f.path} --format agent`,
+      verifyCmd: `${berryDisplayCommand()} check-files ${f.path} --format agent`,
       rootCauseKey: deriveRootCauseKey(f),
     })),
+    ...(omittedIssuesCount > 0 ? { omittedIssuesCount } : {}),
     unverifiedChecks: report.unverifiedChecks.map((u) => ({
       id: u.id,
       check: u.check,

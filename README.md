@@ -13,7 +13,7 @@
 npx berry-check .
 ```
 
-That single command detects your stack, runs available native analyzers plus verified external scanners, merges duplicates, and prints an honest verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) with exact fixes and any unverified gaps.
+That single command runs the full scan/gate: category scores (assessed categories only), findings with `path:line`, snippet, fix and confidence, unverified checks, and a `GO` / `CONDITIONAL GO` / `NO-GO` verdict with the gate exit code — native analyzers plus verified external scanners, duplicates merged. For the fast native-only business/development/marketing summary, use `npx berry-check overview .` or `npx berry-check . --fast`.
 
 When you're ready to wire it into agents, git hooks, CI, and checklists:
 
@@ -27,7 +27,7 @@ See **[VISION.md](VISION.md)** for the 7-stage lifecycle, honest coverage limits
 
 ## About
 
-**BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get one unified verdict (`GO`, `CONDITIONAL GO`, or `NO-GO`) backed by real tool findings—never invented scores.
+**BerryCheck** is a deterministic pre-ship gate CLI for modern SaaS, AI, and MCP repositories. Instead of juggling half a dozen separate linters, secret scanners, CVE auditors, and custom checklists before every release, run `npx berry-check .` to get the governance gate with a `GO` / `CONDITIONAL GO` / `NO-GO` verdict backed by real tool findings and honest per-category scores (100 minus confidence-weighted severity deductions, assessed categories only); use `--fast`/`overview` for the native summary.
 
 It combines:
 - **Official `npx` & verified external scanners** (`oxlint`, `@biomejs/biome`, `tsc`, `lockfile-lint`, `secretlint`, `ai-shipcheck`, `pnpm-audit`, `npm-audit`, `gitleaks`, `opengrep`, `ruff`, `pip-audit`, `govulncheck`, `gosec`, `trivy`, `osv-scanner`, `cargo-audit`, `clippy`, `kubeconform`, `hadolint`, `shellcheck`, `clang-tidy`, `cppcheck`, `mcp-scan`, `agents-shipgate`, plus zero-binary `osv-native`).
@@ -37,6 +37,55 @@ It combines:
 ---
 
 ## Sample Output
+
+Fast summary (`npx berry-check overview .` or `npx berry-check . --fast`):
+
+```text
+berry-check overview — /path/to/my-ai-saas
+Generated: 2026-12-28T12:00:00Z | Tool: berry-check 0.3.0
+
+Overall: SaaS billing + AI app; Stripe webhooks detected, MCP server present, no CI workflow found.
+
+📋 Business
+────────────────────────────────────────────────────────────────────────────
+  Monetization: Stripe subscriptions
+  Revenue exposure: high
+  Surfaces:
+    ● billing                           [elevated] webhook handler present
+    ● aiLlm                             [elevated] LLM routes detected
+    ● mcp                               [elevated] stdio MCP server
+    ○ auth                              [none] no auth middleware detected
+  Top risks:
+    - [high] berry:billing-missing-idempotency: Billing webhook handler lacks event-ID idempotency deduplication (server.ts:1)
+
+🛠️  Development
+────────────────────────────────────────────────────────────────────────────
+  Languages: typescript, python
+  Package managers: npm
+  Frameworks: express, fastapi
+  Tests: yes (pytest)
+  CI: no
+  Code quality: tsconfig=yes, lint=yes, build=yes, dist built=no
+  Git: branch=main, last commit=abc1234, uncommitted=yes
+  Dependencies: 48 total
+
+📣 Marketing / Positioning
+────────────────────────────────────────────────────────────────────────────
+  Discovery: npm, GitHub
+  Public entrypoint: no
+  CLI package: no
+  Dockerized: yes
+  README: yes
+  License: Apache-2.0
+
+💡 Recommendations
+────────────────────────────────────────────────────────────────────────────
+  - Add webhook idempotency guard before next release
+Strengths: clear surface detection
+Concerns: no CI workflow configured
+```
+
+Governance gate (`npx berry-check scan .`, or any gate flag / `--format sarif|markdown` on the bare command):
 
 ```text
    NO-GO   my-ai-saas  v0.1.5 · --full · 418 ms
@@ -121,7 +170,13 @@ BerryCheck acts as an **adapter-first orchestrator plus native surface analyzer*
 ## Usage
 
 ```bash
-npx berry-check .                           # Full repository static scan (default)
+npx berry-check .                           # Full scan/gate (default): scores, findings, verdict, gate exit code
+npx berry-check . --fast                    # Fast native-only overview: business / development / marketing, exit 0
+npx berry-check scan .                      # Governance gate: GO / CONDITIONAL GO / NO-GO + exit code (explicit scan, unchanged)
+npx berry-check overview .                  # Explicit overview (honored as overview even with gate flags)
+npx berry-check . --diff --strict           # Scan diff-scoped, exit 1 on CONDITIONAL GO
+npx berry-check . --format sarif            # SARIF is a scan format
+npx berry-check overview . --strict         # Explicit `overview` stays overview; gate flags do not force scan on it
 npx berry-check . --diff                    # Scope scan to changed git files
 npx berry-check . --adapter gitleaks        # Run only specific adapter(s)
 npx berry-check . --category "Security & Secrets"  # Filter to a specific category
@@ -146,7 +201,19 @@ npx berry-check init                        # Create starter .berrycheck.json
 
 - `0`: `GO`, or `CONDITIONAL GO` (warnings or `unverifiedChecks` present, unless `--strict` is passed).
 - `1`: `NO-GO` (one or more findings `>=` `--fail-on`, or `CONDITIONAL GO` with `--strict`).
-- `2`: Invalid CLI arguments, malformed `.berrycheck.json`, or runtime error.
+- `2`: Invalid CLI arguments, malformed `.berrycheck.json`, runtime error, or `ERROR` verdict (target contains no files to assess — nothing assessed is not a pass).
+
+### Enterprise: no-`npx` / air-gapped
+
+`npx berry-check` is the zero-install convenience form; nothing in the gate *requires* it. Policies that ban implicit fetch-and-execute (no `npx`/`uvx`/`pipx`, egress-blocked CI) have three supported paths:
+
+1. **Pinned local install (recommended):** `npm i -D berry-check@<exact-version>` (lockfile-pinned, reviewed like any dependency), then run the project binary with fallbacks off:
+   `./node_modules/.bin/berry-check . --offline --format sarif`
+   `--offline` fails closed: missing adapter binaries are reported as *unverified*, never fetched. Pre-install the scanners you need (`gitleaks`, `trivy`, …) into the CI image/PATH — local project binaries, `PATH`, venv, and the verified binary cache are honored without any fallback runner.
+2. **Vendored clone:** `git clone` + `npm ci --omit=dev`, then `node dist/cli.js . --offline`. No registry access at run time; `dist/` is git-tracked and bundled (runtime deps: `@google/genai`, `dotenv`, `oxc-parser`).
+3. **Organization-wide switch:** set `BERRYCHECK_NO_NPX=1` (or `BERRYCHECK_ALLOW_NPX=0`) in CI env, or `"allowNpx": false` in `.berrycheck.json`. Precedence: explicit `--allow-npx`/`--no-allow-npx` flag > project config > env > default (on). `--offline` always wins. User-facing instructions (`explain`, verify commands) then print `berry-check …` instead of `npx berry-check …`.
+
+Verify the environment before a gate run with `berry-check doctor`; `--oss-only` additionally excludes source-available adapters for license-restricted estates.
 
 ### GitHub Actions CI/CD
 
@@ -156,6 +223,8 @@ npx berry-check init                        # Create starter .berrycheck.json
 ```
 
 Add `--strict` to also fail CI on medium/low warnings or missing optional adapters, or `--format sarif` to upload results to GitHub Code Scanning.
+
+**Make it actually block (adoption ladder):** a workflow that nobody requires is advisory. In order: (1) `berry-check init --hooks` for a local pre-commit gate; (2) the workflow above for PR annotations + SARIF in code scanning; (3) **require the check**: repo Settings → Branches → Add rule for `main` → Require status checks → select *BerryCheck ship gate* — this is the step that turns the tool into a gate, and only a repo admin can flip it; (4) commit your policy (`.berrycheck.json` with `failOn`/`strict`, `--baseline` ratchet) so loosening it needs a reviewed PR. See VISION.md §11 for the full ladder and roadmap.
 
 ## Local Development
 

@@ -101,11 +101,13 @@ export function analyzeAiLlmSurface(graph: CapabilityGraph): Finding[] {
           findings.push({
             id: `AI-003-${rel}:${hit.line}`,
             ruleId: 'berry:ai-unbounded-agent-loop',
-            title: 'Agentic tool-calling loop lacks explicit max-steps/iteration cap',
-            description: `Agent loop in ${rel} executes tool calls inside a while-loop without a hard iteration limit (OWASP LLM06 Excessive Agency).`,
+            title: hit.toolPattern ? 'Agentic tool-calling loop lacks explicit max-steps/iteration cap' : 'Potential unbounded agentic loop in LLM-handling module',
+            description: hit.toolPattern
+              ? `Agent loop in ${rel} executes tool calls inside a while-loop without a hard iteration limit (OWASP LLM06 Excessive Agency).`
+              : `Module ${rel} calls an LLM and contains a while-loop without a hard iteration limit — possible unbounded agent loop (OWASP LLM06 Excessive Agency).`,
             category: 'AI Cost & Agent Safety',
-            severity: 'high',
-            confidence: 0.9,
+            severity: hit.toolPattern ? 'high' : 'medium',
+            confidence: hit.toolPattern ? 0.9 : 0.72,
             path: rel,
             line: hit.line,
             snippet: hit.snippet,
@@ -117,7 +119,7 @@ export function analyzeAiLlmSurface(graph: CapabilityGraph): Finding[] {
             surface: 'aiLlm',
           });
         }
-      } else if (/\bwhile\s*\(/i.test(maskedContent) && /tool|function_call|tool_calls/i.test(maskedContent)) {
+      } else if (callsLlm && /\bwhile\s*\(/i.test(maskedContent)) {
         const hasStepCap = /maxSteps|max_steps|maxIterations|max_iterations|maxTurns|MAX_TURNS|steps\s*<\s*\d+|iteration\s*<\s*\d+/i.test(
           maskedContent
         );
@@ -126,11 +128,11 @@ export function analyzeAiLlmSurface(graph: CapabilityGraph): Finding[] {
           findings.push({
             id: `AI-003-${rel}:${Math.max(1, lineIdx + 1)}`,
             ruleId: 'berry:ai-unbounded-agent-loop',
-            title: 'Agentic tool-calling loop lacks explicit max-steps/iteration cap',
-            description: `Agent loop in ${rel} executes tool calls inside a while-loop without a hard iteration limit (OWASP LLM06 Excessive Agency).`,
+            title: 'Potential unbounded agentic loop in LLM-handling module',
+            description: `Module ${rel} calls an LLM and contains a while-loop without a hard iteration limit — possible unbounded agent loop (OWASP LLM06 Excessive Agency).`,
             category: 'AI Cost & Agent Safety',
-            severity: 'high',
-            confidence: 0.86,
+            severity: 'medium',
+            confidence: 0.72,
             path: rel,
             line: Math.max(1, lineIdx + 1),
             findingClass: 'ai-unbounded-agent-loop',

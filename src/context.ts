@@ -569,6 +569,7 @@ export async function buildCapabilityGraph(
   if (hasPythonDep('fastapi')) frameworks.add('fastapi');
   if (hasPythonDep('django')) frameworks.add('django');
   if (hasPythonDep('flask')) frameworks.add('flask');
+  if (allFiles.some((f) => /(^|\/)server\.(mjs|cjs|js|ts)$/i.test(f))) frameworks.add('node:http');
 
   // Build evidence-driven surfaces
   const surfaces: Record<SurfaceName, SurfaceSignal> = {
@@ -694,7 +695,7 @@ export async function buildCapabilityGraph(
     surfaces.authDb.evidence.push('go.mod:auth-db');
   }
 
-  const webDeps = ['next', 'react', 'vue', 'svelte', '@sveltejs/kit', 'astro'];
+  const webDeps = ['next', 'react', 'vue', 'svelte', '@sveltejs/kit', 'astro', 'express', 'fastify', 'hono', '@nestjs/core'];
   for (const dep of webDeps) {
     if (depNames.includes(dep)) {
       surfaces.publicWeb.evidence.push(`dependency:${dep}`);
@@ -725,13 +726,14 @@ export async function buildCapabilityGraph(
       const maybeBilling = surfaces.billing.evidence.length < 5 && /stripe/i.test(raw);
       const maybeAi = surfaces.aiLlm.evidence.length < 5 && /(?:genai|openai|anthropic)/i.test(raw);
       const maybeMcp = surfaces.mcp.evidence.length < 5 && /(?:modelcontextprotocol|FastMCP|McpServer|StdioServerTransport|\bmcp\b)/i.test(raw);
-      if (!maybeBilling && !maybeAi && !maybeMcp) continue;
+      const maybeAuth = surfaces.authDb.evidence.length < 5 && /(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET|cors|origin\s*:\s*['"]\*['"]|credentials\s*:\s*true|\bmcp\b)/i.test(raw);
+      if (!maybeBilling && !maybeAi && !maybeMcp && !maybeAuth) continue;
 
       const masked = stripCommentsAndRegexLiterals(raw);
       if (
         maybeBilling &&
         (/^\s*(?:import\b.*['"]stripe['"]|import\s+stripe\b|from\s+stripe\b)/m.test(raw) ||
-          /new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\(/.test(masked))
+          /new\s+Stripe\s*\(|stripe\.webhooks\.constructEvent\s*\(|stripe\.(?:charges|paymentIntents|checkout|billing)\./i.test(masked))
       ) {
         surfaces.billing.evidence.push(`code:${rel}`);
       }
@@ -746,9 +748,22 @@ export async function buildCapabilityGraph(
       if (
         maybeMcp &&
         (/^\s*(?:import\b.*['"]@modelcontextprotocol\/sdk|from\s+(?:mcp|fastmcp)\b)/m.test(raw) ||
-          /new\s+(?:McpServer|StdioServerTransport)\s*\(|FastMCP\s*\(/.test(masked))
+          /(?:new\s+)?(?:McpServer|StdioServerTransport|FastMCP)\s*\(|mcp\.server\s*\(|createMcpServer\s*\(/.test(masked))
       ) {
         surfaces.mcp.evidence.push(`code:${rel}`);
+      }
+      if (maybeAuth) {
+        // Code-based auth surface detection: JWT secrets, CORS configs, auth middleware.
+        // Use raw content here (surface activation is a heuristic; the analyzer does
+        // precise detection on masked content) because stripCommentsAndRegexLiterals
+        // strips chars like "*" from string literals, breaking origin: "*" patterns.
+        if (
+          /(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*(?:=|:)\s*['"]/i.test(masked) ||
+          /jwt\.sign\s*\(|jsonwebtoken|verifyJwt|requireAuth|authenticate/i.test(masked) ||
+          /origin\s*:\s*['"]\*['"].{0,80}credentials\s*:\s*true|credentials\s*:\s*true.{0,80}origin\s*:\s*['"]\*['"]/i.test(raw)
+        ) {
+          surfaces.authDb.evidence.push(`code:${rel}`);
+        }
       }
     } else if (surfaces.authDb.evidence.length < 5 && /^\s*create\s+table\b/im.test(raw)) {
       surfaces.authDb.evidence.push(`sql:${rel}`);

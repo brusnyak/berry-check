@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { DEFAULT_IGNORE_DIRS } from '../config.ts';
 import { isPathIgnored } from '../context.ts';
 import {
   execBinary,
+  fallbackAllowed,
   probeVersion,
   redactSecretSnippet,
   resolveBinary,
@@ -22,6 +24,52 @@ import {
 import { resolveCachedBinary } from './bin-cache.ts';
 import { binaryPinFor } from './binary-pins.ts';
 import { scanOsvNative } from './osv-native.ts';
+import { berryDisplayCommand, noNpxMode } from '../command.ts';
+import { runStandardAdapter } from './standardAdapter.ts';
+
+// Maximum number of adapters allowed to run concurrently.
+// Prevents CI from being overwhelmed by 30+ simultaneous subprocesses.
+export const MAX_CONCURRENT_ADAPTERS = 4;
+
+/**
+ * Runs an array of promise-returning factories with bounded concurrency.
+ * Each factory is invoked only when a slot is free, capping peak
+ * subprocess usage while preserving per-adapter error isolation.
+ */
+async function pLimit<T>(factories: Array<() => Promise<T>>, limit: number): Promise<T[]> {
+  const results: Array<T | undefined> = new Array(factories.length);
+  if (factories.length === 0) return results as T[];
+  let idx = 0;
+  let running = 0;
+  let done = 0;
+
+  return new Promise<T[]>((resolve, reject) => {
+    const next = () => {
+      while (running < limit && idx < factories.length) {
+        const i = idx++;
+        running += 1;
+        factories[i]().then(
+          (val) => {
+            results[i] = val;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results as T[]);
+            else next();
+          },
+          (err) => {
+            results[i] = undefined as unknown as T;
+            running -= 1;
+            done += 1;
+            if (done === factories.length) resolve(results as T[]);
+            else next();
+            // Errors are handled per-adapter by the caller; do not reject here.
+          }
+        );
+      }
+    };
+    next();
+  });
+}
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -37,7 +85,7 @@ import type {
   UnverifiedCheck,
 } from '../types.ts';
 
-function getTimeout(adapter: AdapterDescriptor, config: BerryConfig): number {
+export function getTimeout(adapter: AdapterDescriptor, config: BerryConfig): number {
   return config.timeouts?.[adapter.id] ?? adapter.defaultTimeoutMs;
 }
 
@@ -134,7 +182,7 @@ function getCatalogMeta(adapter: AdapterDescriptor) {
   };
 }
 
-async function resolveAdapterExec(
+export async function resolveAdapterExec(
   adapter: AdapterDescriptor,
   graph: CapabilityGraph,
   config: BerryConfig,
@@ -154,8 +202,7 @@ async function resolveAdapterExec(
     };
   }
 
-  const allowFallback =
-    options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+  const allowFallback = fallbackAllowed(options, config);
   const meta = getCatalogMeta(adapter);
   const candidates =
     adapter.altBinaries && adapter.altBinaries.length > 0
@@ -287,7 +334,7 @@ function resolveOpengrepConfig(
   return { configArg: 'p/security-audit', source: 'default' };
 }
 
-function buildMissingReason(
+export function buildMissingReason(
   adapter: AdapterDescriptor,
   allowFallback: boolean,
   baseMsg: string
@@ -295,7 +342,7 @@ function buildMissingReason(
   const meta = getCatalogMeta(adapter);
   const install = meta.installCommand;
   if (!allowFallback && meta.npxCommand) {
-    return `${baseMsg} Auto-fetch disabled (--no-allow-npx); install via: ${install ?? adapter.installHint}`;
+    return `${baseMsg} Auto-fetch disabled (--no-allow-npx / --offline / config / env); install via: ${install ?? adapter.installHint}`;
   }
   if (allowFallback && meta.npxCommand) {
     const runners = [meta.npxCommand, ...(meta.fallbackCommands ?? [])]
@@ -307,7 +354,7 @@ function buildMissingReason(
   return install ? `${baseMsg} Install via: ${install}` : baseMsg;
 }
 
-function buildFailureSkippedReason(
+export function buildFailureSkippedReason(
   adapter: AdapterDescriptor,
   resolved: ResolvedBinary,
   res: ExecBinaryResult,
@@ -332,7 +379,7 @@ function buildFailureSkippedReason(
   return stderrLine ? `${fallbackMsg} (${stderrLine})` : fallbackMsg;
 }
 
-function makeMissingAdapterResult(
+export function makeMissingAdapterResult(
   adapter: AdapterDescriptor,
   importance: 'required' | 'recommended' | 'optional',
   reason: string
@@ -357,9 +404,15 @@ function makeMissingAdapterResult(
     emitsCategories: adapter.emitsCategories ?? [standardizeCategory(adapter.category)],
   };
 
-  const verifyHint = meta.installCommand
-    ? `${adapter.installHint} (${meta.installCommand}), then run: npx berry-check .`
-    : `${adapter.installHint}, then run: npx berry-check .`;
+  // installHint often already embeds the install command in parens; don't repeat it.
+  const hintBody =
+    meta.installCommand && adapter.installHint.includes(meta.installCommand)
+      ? adapter.installHint
+      : meta.installCommand
+        ? `${adapter.installHint} (${meta.installCommand})`
+        : adapter.installHint;
+  const enterpriseHint = noNpxMode() ? hintBody.replace(/ or run via `?npx --yes [^`\s]*`?/g, '') : hintBody;
+  const verifyHint = `${enterpriseHint.replace(/\.(\s*)$/, '$1')}; then re-run: ${berryDisplayCommand()} .`;
 
   const unverifiedChecks: UnverifiedCheck[] = [
     {
@@ -596,7 +649,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     emitsCategories: ['Security & Secrets'],
     installHint: 'Install gitleaks (`brew install gitleaks` or `go install github.com/gitleaks/gitleaks/v8@latest`)',
     isApplicable: () => true,
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter('gitleaks');
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
@@ -612,7 +665,12 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         );
       }
 
-      const tmpReport = path.join(os.tmpdir(), `berrycheck-gitleaks-${Date.now()}.json`);
+      const runId = crypto.randomUUID();
+      const tmpReport = path.join(os.tmpdir(), `berrycheck-gitleaks-${runId}.json`);
+      // Gitleaks compiles [allowlist] paths as regex, so injecting custom regex
+      // patterns panics the scanner (see github.com/brusnyak/berry-check#2).
+      // Ignored paths are already filtered post-parse via isPathIgnored, so run
+      // gitleaks with its defaults instead of a fragile generated config.
       const args = [
         ...resolved.prefixArgs,
         'dir',
@@ -628,7 +686,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       ];
 
       const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
-      const findings: Finding[] = [];
+      const parsedFindings: Finding[] = [];
       const diffScoped = isDiffScoped(graph, options);
       let parsedOk = false;
 
@@ -653,7 +711,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
                 if (diffScoped && !graph.targetFiles.includes(relPath)) continue;
                 const line = item.StartLine ?? 1;
                 const ruleId = item.RuleID ?? 'secret-leak';
-                findings.push({
+                parsedFindings.push({
                   id: `GL-${ruleId}-${relPath}:${line}`,
                   ruleId: `gitleaks:${ruleId}`,
                   title: item.Description || `Hardcoded secret (${ruleId})`,
@@ -686,7 +744,12 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
+      // Never report partial results from a timed-out or failed gitleaks run:
+      // an incomplete scan cannot be trusted as complete, so dropping partial
+      // findings keeps blocking counts deterministic across runs. The gap is
+      // surfaced via UNV-GITLEAKS-TIMEOUT instead (never a false clean).
       const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      const findings = ranOk ? parsedFindings : [];
       return {
         adapterId: 'gitleaks',
         findings,
@@ -794,7 +857,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         '--output-format',
         'json',
         '--select',
-        'S,E,F,B,ASYNC',
+        'S,B,ASYNC',
         ...pyFiles.slice(0, 300),
       ];
       const res = await execBinary(resolved.command, args, graph.rootDir, getTimeout(adapter, config));
@@ -1034,7 +1097,8 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         graph.rootDir,
         getTimeout(adapter, config)
       );
-      const findings: Finding[] = [];
+      const rawFindings: Finding[] = [];
+      const byCveMod = new Map<string, { finding: Finding; count: number }>();
       const osvMeta = new Map<string, { summary?: string; aliases?: string[] }>();
       let parsedOk = false;
 
@@ -1069,26 +1133,42 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
               : 'go.mod';
             const line = traceFrame?.position?.line ?? 1;
             const mod = traceFrame?.module ?? 'go-module';
-            findings.push({
-              id: `GOVULN-${cve}-${relPath}:${line}`,
-              ruleId: `govulncheck:${cve}`,
-              title: `${cve}: reachable Go vulnerability in ${mod}`,
-              description: meta?.summary || `govulncheck found reachable call path to ${cve}.`,
-              category: 'Security & Secrets',
-              severity: 'high',
-              confidence: 0.96,
-              path: relPath,
-              line,
-              findingClass: `cve:${cve}`,
-              dedupKey: '',
-              detectedBy: ['govulncheck'],
-              remediation: `Upgrade ${mod} in go.mod to a patched version addressing ${cve}.`,
-            });
+            const groupKey = `${cve}|${mod}`;
+            const existing = byCveMod.get(groupKey);
+            if (existing) {
+              existing.count++;
+            } else {
+              byCveMod.set(groupKey, {
+                count: 1,
+                finding: {
+                  id: `GOVULN-${cve}-${mod}`,
+                  ruleId: `govulncheck:${cve}`,
+                  title: `${cve}: reachable Go vulnerability in ${mod}`,
+                  description: meta?.summary || `govulncheck found reachable call path to ${cve}.`,
+                  category: 'Security & Secrets',
+                  severity: 'high',
+                  confidence: 0.96,
+                  path: relPath,
+                  line,
+                  findingClass: `cve:${cve}`,
+                  dedupKey: '',
+                  detectedBy: ['govulncheck'],
+                  remediation: `Upgrade ${mod} in go.mod to a patched version addressing ${cve}.`,
+                },
+              });
+            }
           }
         } catch {
           // ignore non-JSON lines
         }
       }
+      for (const { finding, count } of byCveMod.values()) {
+        if (count > 1) {
+          finding.description = `${finding.description} (${count} reachable call sites grouped into one advisory.)`;
+        }
+        rawFindings.push(finding);
+      }
+      const findings = rawFindings;
 
       const ranOk = !res.timedOut && !res.spawnError && parsedOk;
       return {
@@ -1573,14 +1653,14 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       graph.allFiles.some((f) =>
         /package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock/i.test(f)
       ),
-    isRequired: () => false,
+    isRequired: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
     run: async (graph, config, options) => {
       const adapter = getAdapter('osv-scanner');
       const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
       if (!resolved) {
         return makeMissingAdapterResult(
           adapter,
-          'optional',
+          adapter.isRequired?.(graph) ? 'required' : 'optional',
           buildMissingReason(
             adapter,
             allowFallback,
@@ -1649,7 +1729,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         }
       }
 
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
+      const ranOk = !res.timedOut && !res.spawnError && parsedOk && res.exitCode !== 127;
       return {
         adapterId: 'osv-scanner',
         findings,
@@ -1666,7 +1746,7 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
           available: ranOk ? true : !resolved.viaFallback,
           resolvedPath: resolved.command,
           executionClass: 'static-read',
-          importance: 'optional',
+          importance: adapter.isRequired?.(graph) ? 'required' : 'optional',
           applicable: true,
           ran: ranOk,
           skippedReason: ranOk
@@ -2111,6 +2191,49 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
         );
       }
 
+      const hasDepsInstalled = (() => {
+        if (!graph.manifests.packageJson) return true;
+        const p = graph.manifests.packageJson as Record<string, unknown>;
+        const depCount =
+          Object.keys((p.dependencies as Record<string, unknown> | undefined) ?? {}).length +
+          Object.keys((p.devDependencies as Record<string, unknown> | undefined) ?? {}).length;
+        if (depCount === 0) return true;
+        return fs.existsSync(path.join(graph.rootDir, 'node_modules'));
+      })();
+      if (!hasDepsInstalled) {
+        return {
+          adapterId: 'tsc',
+          findings: [],
+          unverifiedChecks: [
+            {
+              id: 'UNV-TSC-NO-NODE-MODULES',
+              check: 'TypeScript Compiler (node_modules missing)',
+              category: 'Reliability & Tests',
+              reason: 'package.json declares dependencies, but node_modules/ is not installed; skipping tsc to avoid fake TS2307 blockers.',
+              howToVerify: 'Run `npm ci` (or `pnpm install`), then re-run `npx berry-check .`.',
+              source: 'adapter:tsc',
+            },
+          ],
+          status: {
+            id: 'tsc',
+            name: 'TypeScript Compiler',
+            binary: 'tsc',
+            license: adapter.license,
+            licenseTier: adapter.licenseTier,
+            category: adapter.category,
+            emitsCategories: adapter.emitsCategories,
+            assessedCategories: [],
+            available: true,
+            resolvedPath: resolved.command,
+            executionClass: 'static-read',
+            importance: 'recommended',
+            applicable: true,
+            ran: false,
+            skippedReason: 'node_modules/ not installed (run npm ci before typechecking)',
+          },
+        };
+      }
+
       const res = await execBinary(
         resolved.command,
         [...resolved.prefixArgs, '--noEmit', '--pretty', 'false'],
@@ -2189,82 +2312,49 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph, config, options) => {
       const adapter = getAdapter('npm-audit');
-      const { resolved, allowFallback } = await resolveAdapterExec(adapter, graph, config, options);
-      if (!resolved) {
-        return makeMissingAdapterResult(
-          adapter,
-          'optional',
-          buildMissingReason(adapter, allowFallback, 'npm binary not found.')
-        );
-      }
-
-      const res = await execBinary(
-        resolved.command,
-        [...resolved.prefixArgs, 'audit', '--json', '--omit=dev'],
-        graph.rootDir,
-        getTimeout(adapter, config)
-      );
-      const findings: Finding[] = [];
-      let parsedOk = false;
-
-      try {
-        if (res.stdout.trim()) {
-          const parsed = JSON.parse(res.stdout) as {
-            vulnerabilities?: Record<string, { severity?: string; via?: unknown[]; fixAvailable?: boolean | object }>;
-            error?: { summary?: string };
-          };
-          if (!parsed.error) {
-            parsedOk = true;
-            for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
-              const sev = (info.severity ?? 'low').toLowerCase();
-              if (sev !== 'critical' && sev !== 'high') continue;
-              findings.push({
-                id: `NPM-AUDIT-${pkg}`,
-                ruleId: 'npm-audit:vulnerability',
-                title: `Vulnerable dependency: ${pkg} (${sev})`,
-                description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
-                category: 'Security & Secrets',
-                severity: sev === 'critical' ? 'critical' : 'high',
-                confidence: 0.9,
-                path: 'package-lock.json',
-                line: 1,
-                findingClass: `npm-vuln:${pkg}`,
-                dedupKey: '',
-                detectedBy: ['npm-audit'],
-                remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`,
-              });
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['audit', '--json', '--omit=dev'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout) as {
+                vulnerabilities?: Record<string, { severity?: string; via?: unknown[]; fixAvailable?: boolean | object }>;
+                error?: { summary?: string };
+              };
+              if (!parsed.error) {
+                for (const [pkg, info] of Object.entries(parsed.vulnerabilities ?? {})) {
+                  const sev = (info.severity ?? 'low').toLowerCase();
+                  if (sev !== 'critical' && sev !== 'high') continue;
+                  findings.push({
+                    id: `NPM-AUDIT-${pkg}`,
+                    ruleId: 'npm-audit:vulnerability',
+                    title: `Vulnerable dependency: ${pkg} (${sev})`,
+                    description: `npm audit reported a ${sev} severity advisory in production dependency "${pkg}".`,
+                    category: 'Security & Secrets',
+                    severity: sev === 'critical' ? 'critical' : 'high',
+                    confidence: 0.9,
+                    path: 'package-lock.json',
+                    line: 1,
+                    findingClass: `npm-vuln-${pkg}`,
+                    dedupKey: '',
+                    detectedBy: ['npm-audit'],
+                    remediation: info.fixAvailable ? `Run npm audit fix or upgrade ${pkg}.` : `Review advisory for ${pkg}.`,
+                  });
+                }
+              }
             }
+          } catch {
+            // ignore offline/network error
           }
-        }
-      } catch {
-        // ignore offline/network error
-      }
-
-      const ranOk = !res.timedOut && !res.spawnError && parsedOk;
-      return {
-        adapterId: 'npm-audit',
-        findings,
-        unverifiedChecks: [],
-        status: {
-          id: 'npm-audit',
-          name: 'npm audit',
-          binary: 'npm',
-          license: adapter.license,
-          licenseTier: adapter.licenseTier,
-          category: adapter.category,
-          emitsCategories: adapter.emitsCategories,
-          assessedCategories: ranOk ? ['Security & Secrets'] : [],
-          available: ranOk ? true : !resolved.viaFallback,
-          resolvedPath: resolved.command,
-          executionClass: 'static-read',
-          importance: 'optional',
-          applicable: true,
-          ran: ranOk,
-          skippedReason: ranOk ? undefined : 'Offline or audit registry unavailable',
-          durationMs: res.durationMs,
-          findingsCount: findings.length,
+          return findings;
         },
-      };
+        assessedCategories: ['Security & Secrets'],
+      });
     },
   },
   {
@@ -3114,6 +3204,454 @@ export const ADAPTER_REGISTRY: AdapterDescriptor[] = [
       };
     },
   },
+  {
+    id: 'eslint',
+    name: 'ESLint',
+    binary: 'eslint',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests', 'Security & Secrets'],
+    installHint: 'Install eslint (`npm i -D eslint`) or run via `npx --yes eslint@9.9.1`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(ts|tsx|js|jsx|mjs|cjs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('eslint');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.filePath ?? file.file ?? '.';
+                for (const problem of file.messages ?? []) {
+                  findings.push({
+                    id: `ESLINT-${problem.ruleId}-${fpath}:${problem.line}`,
+                    ruleId: `eslint:${problem.ruleId ?? 'unknown'}`,
+                    title: `ESLint ${problem.ruleId}: ${problem.message}`,
+                    description: problem.message,
+                    category: problem.severity === 2 ? 'Security & Secrets' : 'Reliability & Tests',
+                    severity: problem.severity === 2 ? 'high' : 'medium',
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.line) || 1,
+                    findingClass: `eslint-${problem.ruleId ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['eslint'],
+                    remediation: `Fix ESLint ${problem.ruleId} in ${fpath}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests', 'Security & Secrets'],
+      });
+    },
+  },
+  {
+    id: 'cspell',
+    name: 'cspell',
+    binary: 'cspell',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Operations & Distribution',
+    emitsCategories: ['Operations & Distribution'],
+    installHint: 'Install cspell (`npm i -D cspell`) or run via `npx --yes cspell@8.15.2`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /\.(md|txt|json|yaml|yml|ts|tsx|js|jsx|py|go|rs)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('cspell');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '--no-progress', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const files = parsed.files ?? parsed;
+              const fileList = Array.isArray(files) ? files : Object.values(files);
+              for (const file of fileList) {
+                const fpath = file.file ?? file.path ?? '.';
+                for (const issue of file.textIssues ?? file.issues ?? []) {
+                  findings.push({
+                    id: `CSPELL-${issue.word}-${fpath}:${issue.line}`,
+                    ruleId: 'cspell:misspelling',
+                    title: `cspell: unknown word "${issue.word}"`,
+                    description: `Unknown word: ${issue.word}`,
+                    category: 'Operations & Distribution',
+                    severity: 'low',
+                    confidence: 0.85,
+                    path: fpath,
+                    line: Number(issue.line) || 1,
+                    findingClass: 'cspell-misspelling',
+                    dedupKey: '',
+                    detectedBy: ['cspell'],
+                    remediation: `Add "${issue.word}" to cspell dictionary or correct spelling.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Operations & Distribution'],
+      });
+    },
+  },
+  {
+    id: 'markdownlint-cli2',
+    name: 'markdownlint-cli2',
+    binary: 'markdownlint-cli2',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 30000,
+    category: 'Operations & Distribution',
+    emitsCategories: ['Operations & Distribution'],
+    installHint: 'Install markdownlint-cli2 (`npm i -D markdownlint-cli2`) or run via `npx --yes markdownlint-cli2@0.14.0`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.md')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('markdownlint-cli2');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const file of parsed) {
+                const fpath = file.fileName ?? file.file ?? '.';
+                for (const problem of file.problems ?? []) {
+                  findings.push({
+                    id: `MARKDOWNLINT-${problem.ruleNames?.join(',') ?? 'unknown'}-${fpath}:${problem.lineNumber}`,
+                    ruleId: `markdownlint:${problem.ruleNames?.[0] ?? 'unknown'}`,
+                    title: `markdownlint: ${problem.ruleNames?.join(', ') ?? 'unknown'}`,
+                    description: problem.problem ?? 'Markdown lint issue',
+                    category: 'Operations & Distribution',
+                    severity: 'low',
+                    confidence: 0.9,
+                    path: fpath,
+                    line: Number(problem.lineNumber) || 1,
+                    findingClass: `markdownlint-${problem.ruleNames?.[0] ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['markdownlint-cli2'],
+                    remediation: `Fix markdownlint issue in ${fpath}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Operations & Distribution'],
+      });
+    },
+  },
+  {
+    id: 'knip',
+    name: 'knip',
+    binary: 'knip',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install knip (`npm i -D knip`) or run via `npx --yes knip@5.9.1`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /package\.json$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('knip');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--format', 'json'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const deps = parsed.dependencies ?? parsed.unusedDependencies ?? [];
+              for (const dep of deps) {
+                findings.push({
+                  id: `KNIP-${dep.name ?? dep}-package.json:1`,
+                  ruleId: 'knip:unused-dependency',
+                  title: `knip: unused dependency "${dep.name ?? dep}"`,
+                  description: `Unused dependency: ${dep.name ?? dep}`,
+                  category: 'Reliability & Tests',
+                  severity: 'low',
+                  confidence: 0.8,
+                  path: 'package.json',
+                  line: 1,
+                  findingClass: 'knip-unused-dependency',
+                  dedupKey: '',
+                  detectedBy: ['knip'],
+                  remediation: `Remove unused dependency "${dep.name ?? dep}".`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'mypy',
+    name: 'mypy',
+    binary: 'mypy',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 120000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install mypy (`uv tool install mypy || pip install mypy`) or run via `uvx mypy@1.11.2`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.py')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('mypy');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `MYPY-${item.code}-${item.file}:${item.line}`,
+                  ruleId: `mypy:${item.code}`,
+                  title: `mypy ${item.code}: ${item.message}`,
+                  description: item.message,
+                  category: 'Reliability & Tests',
+                  severity: item.severity === 'error' ? 'high' : 'medium',
+                  confidence: 0.9,
+                  path: item.file ?? '.',
+                  line: Number(item.line) || 1,
+                  findingClass: `mypy-${item.code}`,
+                  dedupKey: '',
+                  detectedBy: ['mypy'],
+                  remediation: `Fix mypy ${item.code} in ${item.file}.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'deptry',
+    name: 'deptry',
+    binary: 'deptry',
+    license: 'MIT',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 60000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install deptry (`uv tool install deptry || pip install deptry`) or run via `uvx deptry@0.12.0`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => /(pyproject\.toml|setup\.py|requirements\.txt)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('deptry');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['--output-format', 'json', '.'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const issue of parsed) {
+                findings.push({
+                  id: `DEPTRY-${issue.code}-pyproject.toml:1`,
+                  ruleId: `deptry:${issue.code}`,
+                  title: `deptry ${issue.code}: ${issue.message}`,
+                  description: issue.message,
+                  category: 'Reliability & Tests',
+                  severity: 'medium',
+                  confidence: 0.85,
+                  path: issue.file ?? 'pyproject.toml',
+                  line: Number(issue.line) || 1,
+                  findingClass: `deptry-${issue.code}`,
+                  dedupKey: '',
+                  detectedBy: ['deptry'],
+                  remediation: `Fix deptry ${issue.code} dependency issue.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'staticcheck',
+    name: 'staticcheck',
+    binary: 'staticcheck',
+    license: 'BSD-3-Clause',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: true,
+    defaultTimeoutMs: 120000,
+    category: 'Reliability & Tests',
+    emitsCategories: ['Reliability & Tests'],
+    installHint: 'Install staticcheck (`go install honnef.co/go/tools/cmd/staticcheck@latest`) or run via `go run honnef.co/go/tools/cmd/staticcheck@v0.4.8`.',
+    isApplicable: (graph) => graph.allFiles.some((f) => f.endsWith('.go')),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('staticcheck');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['-f', 'json', './...'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              for (const item of parsed) {
+                findings.push({
+                  id: `STATICCHECK-${item.id}-${item.pos?.filename ?? 'go.mod'}:${item.pos?.line ?? 1}`,
+                  ruleId: `staticcheck:${item.id}`,
+                  title: `staticcheck ${item.id}: ${item.msg}`,
+                  description: item.msg,
+                  category: 'Reliability & Tests',
+                  severity: 'medium',
+                  confidence: 0.9,
+                  path: item.pos?.filename ?? 'go.mod',
+                  line: Number(item.pos?.line) || 1,
+                  findingClass: `staticcheck-${item.id}`,
+                  dedupKey: '',
+                  detectedBy: ['staticcheck'],
+                  remediation: `Fix staticcheck ${item.id} in ${item.pos?.filename}.`,
+                });
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Reliability & Tests'],
+      });
+    },
+  },
+  {
+    id: 'syft',
+    name: 'Syft',
+    binary: 'syft',
+    license: 'Apache-2.0',
+    licenseTier: 'permissive',
+    executionClass: 'static-read',
+    supportsDiff: false,
+    defaultTimeoutMs: 120000,
+    category: 'Security & Secrets',
+    emitsCategories: ['Security & Secrets', 'Operations & Distribution'],
+    installHint: 'Install syft (`brew install syft || go install github.com/anchore/syft/cmd/syft@latest`).',
+    isApplicable: (graph) => graph.allFiles.some((f) => /(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|requirements\.txt|poetry\.lock|uv\.lock|go\.mod|Cargo\.lock)$/i.test(f)),
+    isRequired: () => false,
+    run: async (graph, config, options) => {
+      const adapter = getAdapter('syft');
+      return runStandardAdapter({
+        adapter,
+        graph,
+        config,
+        options,
+        args: () => ['dir', '.', '-o', 'cyclonedx-json', '--file', '-'],
+        parse: (stdout) => {
+          const findings: Finding[] = [];
+          try {
+            if (stdout.trim()) {
+              const parsed = JSON.parse(stdout);
+              const components = parsed.components ?? [];
+              for (const comp of components) {
+                const vulns = comp.vulnerabilities ?? [];
+                for (const v of vulns) {
+                  findings.push({
+                    id: `SYFT-${v.id ?? 'unknown'}-${comp.name ?? 'unknown'}`,
+                    ruleId: `syft:${v.id ?? 'unknown'}`,
+                    title: `Syft: ${v.id ?? 'vulnerability'} in ${comp.name ?? 'unknown'}`,
+                    description: v.title ?? v.description ?? 'Vulnerability detected in dependency',
+                    category: 'Security & Secrets',
+                    severity: v.severity ? v.severity.toLowerCase() as Severity : 'medium',
+                    confidence: 0.85,
+                    path: comp.purl ?? comp.name ?? 'unknown',
+                    line: 1,
+                    findingClass: `syft-${v.id ?? 'unknown'}`,
+                    dedupKey: '',
+                    detectedBy: ['syft'],
+                    remediation: `Upgrade ${comp.name ?? 'dependency'} to address ${v.id ?? 'vulnerability'}.`,
+                  });
+                }
+              }
+            }
+          } catch {
+            // ignore parse errors
+          }
+          return findings;
+        },
+        assessedCategories: ['Security & Secrets', 'Operations & Distribution'],
+      });
+    },
+  },
   ...TIER2_EXTRA_ADAPTERS,
 ];
 
@@ -3152,6 +3690,7 @@ function shouldSuppressMissingUnverified(
 
   // Lockfile CVE slot: don't nag about osv-scanner or trivy if primary lockfile auditors already covered the repo
   if (adapter.id === 'osv-scanner') {
+    if (adapter.isRequired?.(graph)) return false;
     const unhandledLockfile =
       graph.allFiles.some((f) => /yarn\.lock/i.test(f)) ||
       (graph.allFiles.some((f) => /Cargo\.lock/i.test(f)) && !ranIds.has('cargo-audit'));
@@ -3241,15 +3780,16 @@ export async function runExternalAdapters(
     return isAllowedByLicensePolicy(adapter.licenseTier, licensePolicy);
   });
 
-  const results = await Promise.all(
-    applicable.map(async (adapter) => {
+  const results = await pLimit(
+    applicable.map((adapter) => async () => {
       try {
         return await adapter.run(graph, config, options);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return makeMissingAdapterResult(adapter, 'optional', `Adapter crashed: ${msg}`);
       }
-    })
+    }),
+    MAX_CONCURRENT_ADAPTERS
   );
 
   const ranIds = new Set(
@@ -3269,7 +3809,18 @@ export async function runExternalAdapters(
         !res.status.ran &&
         shouldSuppressMissingUnverified(adapter, graph, ranIds, selectedAdapters);
       if (!suppressMissing) {
-        unverifiedChecks.push(...res.unverifiedChecks);
+        if (res.unverifiedChecks.length > 0) {
+          unverifiedChecks.push(...res.unverifiedChecks);
+        } else if (res.status.applicable && !res.status.ran && res.status.available) {
+          unverifiedChecks.push({
+            id: `UNV-ADAPTER-${adapter.id.toUpperCase()}`,
+            check: `${adapter.name} (${standardizeCategory(adapter.category)})`,
+            category: standardizeCategory(adapter.category),
+            reason: res.status.skippedReason ?? `${adapter.name} did not complete successfully.`,
+            howToVerify: adapter.installHint,
+            source: `adapter:${adapter.id}`,
+          });
+        }
       }
       statuses.push(res.status);
     } else {
@@ -3319,6 +3870,42 @@ export async function runExternalAdapters(
         ran: false,
         skippedReason: reason,
       });
+    }
+  }
+
+  // --offline fail-closed: required adapters (gitleaks, osv-scanner for lockfile repos)
+  // must be available or the scan hard-fails. This prevents silent supply-chain
+  // coverage gaps on air-gapped CI.
+  if (options?.offline) {
+    for (const adapter of ADAPTER_REGISTRY) {
+      if (!adapter.isRequired?.(graph)) continue;
+      const res = results.find((r) => r.adapterId === adapter.id);
+      const ran = res?.status.ran ?? false;
+      if (!ran) {
+        findings.push({
+          id: `REQUIRED-ADAPTER-MISSING-${adapter.id.toUpperCase()}`,
+          ruleId: `required-adapter:${adapter.id}`,
+          title: `Required adapter "${adapter.id}" unavailable under --offline`,
+          description: `${adapter.name} is a required supply-chain adapter for this repo but could not be resolved or executed under --offline. Install it locally or disable --offline.`,
+          category: 'Security & Secrets',
+          severity: 'critical',
+          confidence: 1.0,
+          path: '.',
+          line: 1,
+          findingClass: `required-adapter-${adapter.id}`,
+          dedupKey: '',
+          detectedBy: ['berry-check'],
+          remediation: `Install ${adapter.name} locally (${adapter.installHint}) or run without --offline.`,
+        });
+        unverifiedChecks.push({
+          id: `UNV-REQUIRED-ADAPTER-${adapter.id.toUpperCase()}`,
+          check: `${adapter.name} (required under --offline)`,
+          category: standardizeCategory(adapter.category),
+          reason: `${adapter.name} is required but unavailable under --offline.`,
+          howToVerify: adapter.installHint,
+          source: `adapter:${adapter.id}`,
+        });
+      }
     }
   }
 

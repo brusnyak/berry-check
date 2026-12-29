@@ -210,7 +210,7 @@ describe('gate logic', () => {
 
     const authCategory = result.categories.find((c) => c.category === 'Auth & Access Control');
     expect(authCategory?.status).toBe('not assessed');
-    expect(authCategory?.score).toBeNull();
+    expect(authCategory?.score).toBeNull(); // not assessed => no score, excluded from overall
   });
 
   it('marks Auth & Access Control clean (100) when native auth analyzer assessed it', () => {
@@ -227,7 +227,7 @@ describe('gate logic', () => {
 
     const authCategory = result.categories.find((c) => c.category === 'Auth & Access Control');
     expect(authCategory?.status).toBe('clean');
-    expect(authCategory?.score).toBeNull();
+    expect(authCategory?.score).toBe(100); // assessed + clean => honest 100
     expect(authCategory?.toolsUsed).toContain('berry-check');
   });
 

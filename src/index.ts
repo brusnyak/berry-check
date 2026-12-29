@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runExternalAdapters } from './adapters/registry.ts';
+import { runExternalAdapters, resolveAdapterExec, getTimeout, ADAPTER_REGISTRY } from './adapters/registry.ts';
 import { runNativeAnalyzers } from './analyzers/index.ts';
 import { generateAuditPack, runAiReview } from './auditPack.ts';
 import { loadConfig } from './config.ts';
@@ -15,27 +15,59 @@ import { deduplicateFindings, deduplicateUnverified } from './dedup.ts';
 import { evaluateGate } from './gate.ts';
 import { verifyPlanContract } from './plan.ts';
 import { applySuppressions, loadBaselineSet, writeBaselineFile } from './suppressions.ts';
-import type { CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
+import type { BerryConfig, CapabilityGraph, CliOptions, LicensePolicy, ScanReport, SurfaceName } from './types.ts';
 
-export const BERRYCHECK_VERSION = (() => {
-  for (const rel of ['../package.json', './package.json']) {
-    try {
-      const pkgPath = fileURLToPath(new URL(rel, import.meta.url));
-      if (fs.existsSync(pkgPath)) {
-        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-        if (parsed.version) return parsed.version;
-      }
-    } catch {
-      // continue
-    }
-  }
-  return '0.1.5';
-})();
+import { execBinary } from './adapters/runner.ts';
+
+import { BERRYCHECK_VERSION } from './version.ts';
+export { BERRYCHECK_VERSION } from './version.ts';
+
+// Global scan timeout — prevents a single stuck adapter from hanging CI.
+// Configurable via timeouts.globalScanMs in .berrycheck.json. Default 5 minutes.
+export const GLOBAL_SCAN_TIMEOUT_MS = 300_000;
+
+function withGlobalTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`scan exceeded global timeout of ${ms}ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+/**
+ * Generate an SBOM for the target directory via Syft in the requested format
+ * (`cyclonedx-json` or `spdx-json`). Returns the raw SBOM document, or
+ * `undefined` when Syft cannot be resolved or executed (caller degrades
+ * gracefully — the scan itself is not failed by a missing SBOM generator).
+ */
+async function runSyftSbom(
+  graph: CapabilityGraph,
+  config: BerryConfig,
+  options: CliOptions,
+  format: string
+): Promise<string | undefined> {
+  const syft = ADAPTER_REGISTRY.find((a) => a.id === 'syft');
+  if (!syft) return undefined;
+  const { resolved } = await resolveAdapterExec(syft, graph, config, options);
+  if (!resolved) return undefined;
+  const timeout = getTimeout(syft, config);
+  const res = await execBinary(
+    resolved.command,
+    ['dir', graph.rootDir, '-o', format, '--file', '-'],
+    graph.rootDir,
+    timeout
+  );
+  if (res.timedOut || res.spawnError || !res.stdout.trim()) return undefined;
+  return res.stdout.trim();
+}
 
 export * from './types.ts';
 export { ADAPTER_CATALOG, deriveLicenseCategory, formatAdapterCatalogPretty } from './adapters/catalog.ts';
 export { explainRule, formatRulesListPretty, NATIVE_RULES } from './rules.ts';
 export { runDoctor, formatDoctorPretty } from './doctor.ts';
+export { runProbe, type ProbeReport, type ProbeCheck } from './probe.ts';
 export { initConfigFile, loadConfig } from './config.ts';
 export {
   deriveRootCauseKey,
@@ -69,6 +101,8 @@ export {
 export { handleMcpRequest, resolveSafeWorkspacePath, startMcpStdioServer } from './mcpServer.ts';
 export { initWorkflows, type AgentTarget, type WorkflowInitOptions, type WorkflowInitResult } from './workflowInit.ts';
 export { generateAuditPack, runAiReview, type AuditPack } from './auditPack.ts';
+export { generateFixPlan, type FixPlan, formatFixPlanText } from './fixplan.ts';
+export { generateOverview, type OverviewReport, formatOverviewText, formatOverviewJson, formatOverviewAgent } from './overview';
 
 
 export async function runScan(options: CliOptions): Promise<ScanReport> {
@@ -87,10 +121,14 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
 
   const graph = await buildCapabilityGraph(rootDir, options.scope, config);
 
-  const [externalRes, nativeRes] = await Promise.all([
-    runExternalAdapters(graph, config, options),
-    Promise.resolve(runNativeAnalyzers(graph, config, options.scope)),
-  ]);
+  const globalTimeoutMs = config.timeouts?.globalScanMs ?? GLOBAL_SCAN_TIMEOUT_MS;
+  const [externalRes, nativeRes] = await withGlobalTimeout(
+    Promise.all([
+      runExternalAdapters(graph, config, options),
+      Promise.resolve(runNativeAnalyzers(graph, config, options.scope)),
+    ]),
+    globalTimeoutMs
+  );
 
   const { findings: dedupedFindings, deduplicatedCount } = deduplicateFindings([
     ...externalRes.findings,
@@ -102,11 +140,31 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       ? dedupedFindings.filter((f) => !disabledRules.has(f.ruleId))
       : dedupedFindings;
   const baselineSet = loadBaselineSet(rootDir, options.baselinePath);
-  const { active: findings, suppressedCount } = applySuppressions(
+  const { active: rawActiveFindings, suppressedCount } = applySuppressions(
     graph,
     ruleFilteredFindings,
     baselineSet
   );
+  // Lifecycle-stage awareness: downgrade non-production path blockers (tests, fixtures,
+  // benchmarks, examples, reference IaC) to medium review warnings so they stay visible
+  // without causing fake production NO-GO verdicts.
+  const NON_PROD_PATH_RE =
+    /(^|\/)(?:tests?|__tests__|fixtures?|examples?|bench|benchmarks|reference-[^/]+)\/|\.(?:test|spec)\.[a-z0-9]+$/i;
+  const STAGE_DOWNGRADE_RULE_RE = /^(?:ruff:S10[567]|ruff:S60[248]|gitleaks:|trivy:)/;
+  const findings = rawActiveFindings.map((f) => {
+    if (
+      (f.severity === 'critical' || f.severity === 'high') &&
+      STAGE_DOWNGRADE_RULE_RE.test(f.ruleId) &&
+      NON_PROD_PATH_RE.test(f.path.replace(/\\/g, '/'))
+    ) {
+      return {
+        ...f,
+        severity: 'medium' as const,
+        description: `${f.description} [non-prod path: downgraded from ${f.severity} to medium review warning]`,
+      };
+    }
+    return f;
+  });
   if (options.writeBaselinePath !== undefined) {
     writeBaselineFile(rootDir, ruleFilteredFindings, options.writeBaselinePath || undefined);
   }
@@ -139,7 +197,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     const adapterSet = new Set(options.adapters ?? []);
     const categorySet = new Set(options.categories ?? []);
 
-    filteredFindings = findings.filter((f) => {
+    filteredFindings = filteredFindings.filter((f) => {
       const byAdapter =
         adapterSet.size === 0 || f.detectedBy.some((d) => adapterSet.has(d));
       const byCat = categorySet.size === 0 || categorySet.has(f.category);
@@ -211,6 +269,14 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
     }
   }
 
+  let sbomOutput: { format: string; output: string } | undefined;
+  if (options.sbom) {
+    const output = await runSyftSbom(graph, config, options, options.sbom);
+    if (output) {
+      sbomOutput = { format: options.sbom, output };
+    }
+  }
+
   const planConformance = verifyPlanContract(
     rootDir,
     filteredFindings,
@@ -250,6 +316,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       unverifiedCount: filteredUnverified.length,
       runtimeRemindersCount: filteredReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...(suppressedCount > 0 ? { suppressedCount } : {}),
     },
     findings: filteredFindings,
@@ -266,6 +333,7 @@ export async function runScan(options: CliOptions): Promise<ScanReport> {
       : undefined,
     auditPackPath,
     aiReview,
+    ...(sbomOutput ? { sbom: sbomOutput } : {}),
   };
 }
 
@@ -433,6 +501,7 @@ export async function runCheckFiles(
       unverifiedCount: 0,
       runtimeRemindersCount: nativeRes.runtimeReminders.length,
       deduplicatedCount,
+      overallScore: gate.overallScore,
       ...(suppressedCount > 0 ? { suppressedCount } : {}),
     },
     findings,

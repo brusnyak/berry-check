@@ -79,3 +79,23 @@ This session went through multiple cycles of building, breaking, fixing, and re-
 - **.pre-commit-config.yaml:** lint+test+build before every commit
 - **.github/workflows/ci-cd.yml:** Test on push, publish on `v*` tag
 - **package.json scripts:** `keep-going`, `self-scan`, `local`, `clean`
+
+## 2026-12-21 reliability investigation
+
+Registry HTTP endpoint serves 0.2.2; GitHub run 50734600049 shows successful test
+and publish jobs. Local candidate 0.2.3 fixes Ruff S108 incorrectly grouped as
+critical hardcoded-secret and S603/S607 promoted to high without input evidence.
+The adapter regression failed before the fix and passed afterward. Full tests:
+92/92 outside sandbox; sandbox npx version check timed out, normal npx returned
+immediately. Lint and build pass. npx self scan: 0 blockers, 3 medium warnings.
+npx Ruff-only scan of always-near-you: 259 findings, 2 blockers; all 16 affected
+review findings medium. Full sandbox scan: 9 blockers and a Gitleaks timeout;
+Ruff status failed there, but succeeded outside sandbox. Module-level server.ts:25
+is still wrongly described by ai-shipcheck as request-path I/O. See NEXT_STEPS.md
+for unresolved accuracy/coverage work. This is not a deployment-readiness claim.
+Package lock still declared 0.1.5 despite package.json 0.2.2; both now 0.2.3.
+Publication remains pending owner approval and independent review.
+
+External review receipt: configured J Code/NIM read-only harness could not start
+inside sandbox; the approved normal-permission attempt timed out at 60 seconds
+(exit 75, underlying rc 124). No external review verdict was obtained.

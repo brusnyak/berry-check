@@ -544,13 +544,22 @@ function analyzeCodeFlows(
       }
     }
 
-    // 4. SSRF & outbound egress controls (non-AST / Python / fallback)
+    // 4. SSRF & outbound egress controls (fallback line check; complements the AST taint sink
+    // above and covers `fetch(String(req.query.url))`-style wrappers the AST sink may miss).
+    // Never shadows a line the AST already flagged, and only fires for untrusted request
+    // input (req.query / req.body / request.params) so safe fetches such as `fetch(url)`
+    // where `url` is a loop variable over literal URLs, or `fetch(\`${new URL(x).origin}/...\`)`,
+    // are not flagged here (they are handled by the AST analysis on JS/TS files).
     if (!astSsrfLines.has(i + 1)) {
       const httpMatch = raw.match(OUTBOUND_HTTP_RE);
       if (httpMatch && !fileHasSsrfGuard) {
         const arg = httpMatch[1].trim();
         const isLiteralOnly = /^['"][^'"]+['"]$/.test(arg);
-        if (!isLiteralOnly && DYNAMIC_URL_ARG_RE.test(arg)) {
+        // Only treat the argument as SSRF-relevant when it is built directly from
+        // untrusted request input. A bare variable or a URL-origin expression is left
+        // to the AST taint analysis on JS/TS files.
+        const isUntrustedRequestInput = /(?:req|request)\.(?:query|body|params)\./i.test(arg);
+        if (!isLiteralOnly && isUntrustedRequestInput) {
           findings.push({
             id: `NET-SSRF-${rel}:${i + 1}`,
             ruleId: 'berry:net-ssrf-unguarded',

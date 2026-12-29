@@ -238,7 +238,7 @@ describe('external tool vs berry-check reliability', () => {
     }
 
     const targetDir = path.join(FIXTURES_DIR, 'python-mcp-ai');
-    const raw = await runRealTool('ruff', ['check', '--output-format', 'json', '--select', 'S,E,F,B,ASYNC', '.'], targetDir);
+    const raw = await runRealTool('ruff', ['check', '--output-format', 'json', '--select', 'S,B,ASYNC', '.'], targetDir);
 
     let reals: RealFinding[] = [];
     try {

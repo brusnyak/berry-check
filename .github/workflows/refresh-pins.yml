@@ -38,8 +38,9 @@ jobs:
       - name: Diff against committed manifest
         run: |
           if ! diff -u src/adapters/binary-pins.ts /tmp/binary-pins.generated.ts > /tmp/pins.diff; then
-            echo "Upstream binary pin updates detected:"
+            echo "::error::Upstream binary pin updates detected. Review and update src/adapters/binary-pins.ts."
             cat /tmp/pins.diff
+            exit 1
           else
             echo "All official binary pins are up to date."
           fi

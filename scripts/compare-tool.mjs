@@ -225,7 +225,7 @@ const TOOL_SPECS = [
     langs: ['python'],
     class: 'static-read',
     output: 'json-stdout',
-    args: (rootDir) => ['check', '--output-format', 'json', '--select', 'S,E,F,B,ASYNC', '.'],
+    args: (rootDir) => ['check', '--output-format', 'json', '--select', 'S,B,ASYNC', '.'],
     parse: (stdout) => {
       const reals = [];
       for (const f of JSON.parse(stdout || '[]')) {
@@ -578,7 +578,7 @@ function isApplicable(spec, rootDir) {
   return false;
 }
 
-async function measureTool(spec, rootDir, allowExec, allowNpx) {
+async function measureTool(spec, rootDir, allowExec, allowNpx, berryStatus) {
   const result = {
     id: spec.id,
     installed: false,
@@ -613,6 +613,20 @@ async function measureTool(spec, rootDir, allowExec, allowNpx) {
   if ((spec.requiresExec || spec.class === 'code-exec' || spec.class === 'network-probe') && !allowExec) {
     result.skippedReason = 'needs --exec';
     return result;
+  }
+
+  // Mirror berry-check's own applicability/precondition decisions: if berry
+  // skipped the adapter (e.g. tsc without node_modules), comparing standalone
+  // output against zero attributed findings would report a false recall miss.
+  if (berryStatus) {
+    if (berryStatus.applicable === false) {
+      result.skippedReason = 'not applicable';
+      return result;
+    }
+    if (berryStatus.ran === false && berryStatus.skippedReason) {
+      result.skippedReason = `berry skipped: ${berryStatus.skippedReason}`;
+      return result;
+    }
   }
 
   const args = spec.args(rootDir);
@@ -650,10 +664,7 @@ async function measureTool(spec, rootDir, allowExec, allowNpx) {
 async function runBerryCheck(targetDir, allowNpx) {
   const tmpPath = path.join(os.tmpdir(), `berrycheck-report-${Date.now()}.json`);
   const npxFlag = allowNpx ? '--allow-npx' : '--no-allow-npx';
-  const shellCmd =
-    process.platform === 'win32'
-      ? `node "${BERRY_CLI}" "${targetDir}" --format json ${npxFlag} > "${tmpPath}"`
-      : `node "${BERRY_CLI}" "${targetDir}" --format json ${npxFlag} > "${tmpPath}"`;
+  const shellCmd = `node "${BERRY_CLI}" scan "${targetDir}" --format json ${npxFlag} > "${tmpPath}"`;
   const res = await runCmd('sh', ['-c', shellCmd], REPO_ROOT);
   if (res.code !== 0 && res.code !== 1) {
     throw new Error(`berry-check exited ${res.code}`);
@@ -744,6 +755,7 @@ async function main(argv) {
   }
 
   const berrys = report.findings ?? [];
+  const berryStatuses = new Map((report.adapters ?? []).map((a) => [a.id, a]));
   const tools = [];
   let measured = 0;
   let skipped = 0;
@@ -754,7 +766,7 @@ async function main(argv) {
       skipped += 1;
       continue;
     }
-    const result = await measureTool(spec, targetDir, allowExec, allowNpx);
+    const result = await measureTool(spec, targetDir, allowExec, allowNpx, berryStatuses.get(spec.id));
     if (!result.installed) {
       if (!quiet && format !== 'json') console.log(`  - ${spec.id.padEnd(16)} not installed (skipped)`);
       skipped += 1;

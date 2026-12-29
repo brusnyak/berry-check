@@ -9,8 +9,9 @@
  * - shellcheck (GPL-3.0, isolated subprocess only): Bash/POSIX script analyzer
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
-import { execBinary, resolveBinary } from './runner.ts';
+import { execBinary, fallbackAllowed, resolveBinary } from './runner.ts';
 import type {
   AdapterDescriptor,
   AdapterRunResult,
@@ -70,11 +71,20 @@ function getTimeout(adapter: AdapterDescriptor, config: BerryConfig): number {
   return config.timeouts?.[adapter.id] ?? adapter.defaultTimeoutMs;
 }
 
-function isK8sYaml(relPath: string): boolean {
-  return (
-    /(^|\/)(k8s|kubernetes|manifests|deploy)\/.*\.ya?ml$/i.test(relPath) &&
-    !/Chart\.yaml$|values.*\.ya?ml$/i.test(relPath)
-  );
+function isK8sYaml(relPath: string, rootDir?: string): boolean {
+  if (
+    !/(^|\/)(k8s|kubernetes|manifests|deploy)\/.*\.ya?ml$/i.test(relPath) ||
+    /Chart\.yaml$|values.*\.ya?ml$/i.test(relPath)
+  ) {
+    return false;
+  }
+  if (!rootDir) return true;
+  try {
+    const raw = fs.readFileSync(path.join(rootDir, relPath), 'utf8').slice(0, 8192);
+    return /^apiVersion:\s*\S+/m.test(raw) && /^kind:\s*\S+/m.test(raw);
+  } catch {
+    return false;
+  }
 }
 
 function isDockerfile(relPath: string): boolean {
@@ -127,8 +137,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'biome')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('biome', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -344,13 +353,12 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     npxCommand: 'go run github.com/yannh/kubeconform/cmd/kubeconform@latest',
     installCommand: 'brew install kubeconform || go install github.com/yannh/kubeconform/cmd/kubeconform@latest',
     installHint: 'Install Kubeconform (`brew install kubeconform`)',
-    isApplicable: (graph: CapabilityGraph) => graph.allFiles.some(isK8sYaml),
+    isApplicable: (graph: CapabilityGraph) => graph.allFiles.some((f) => isK8sYaml(f, graph.rootDir)),
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'kubeconform')!;
-      const targets = graph.allFiles.filter(isK8sYaml);
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const targets = graph.allFiles.filter((f) => isK8sYaml(f, graph.rootDir));
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('kubeconform', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -691,8 +699,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'oxlint')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('oxlint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -802,8 +809,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
         return makeSkippedResult(adapter, 'No package-lock.json or yarn.lock found', false);
       }
 
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('lockfile-lint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -918,8 +924,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
     isRequired: () => false,
     run: async (graph: CapabilityGraph, config: BerryConfig, options: CliOptions) => {
       const adapter = TIER2_EXTRA_ADAPTERS.find((a) => a.id === 'secretlint')!;
-      const allowFallback =
-        options.allowNpx === false ? false : Boolean(options.allowNpx || config.allowNpx);
+      const allowFallback = fallbackAllowed(options, config);
       const resolved = resolveBinary('secretlint', graph.rootDir, {
         allowFallback,
         npxCommand: adapter.npxCommand,
@@ -1084,7 +1089,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
         });
       }
 
-      const ranOk = !execRes.timedOut && !execRes.spawnError;
+      const ranOk = !execRes.timedOut && !execRes.spawnError && (execRes.exitCode === 0 || findings.length > 0);
       return {
         adapterId: adapter.id,
         findings,
@@ -1107,7 +1112,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
           importance: 'optional',
           applicable: true,
           ran: ranOk,
-          skippedReason: ranOk ? undefined : execRes.timedOut ? 'Timed out' : execRes.spawnError,
+          skippedReason: ranOk ? undefined : execRes.timedOut ? 'Timed out' : execRes.spawnError ?? `Exited with status ${execRes.exitCode}`,
           durationMs,
           findingsCount: findings.length,
         },
@@ -1201,7 +1206,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
         });
       }
 
-      const ranOk = !execRes.timedOut && !execRes.spawnError;
+      const ranOk = !execRes.timedOut && !execRes.spawnError && (execRes.exitCode === 0 || findings.length > 0);
       return {
         adapterId: adapter.id,
         findings,
@@ -1224,7 +1229,7 @@ export const TIER2_EXTRA_ADAPTERS: AdapterDescriptor[] = [
           importance: 'optional',
           applicable: true,
           ran: ranOk,
-          skippedReason: ranOk ? undefined : execRes.timedOut ? 'Timed out' : execRes.spawnError,
+          skippedReason: ranOk ? undefined : execRes.timedOut ? 'Timed out' : execRes.spawnError ?? `Exited with status ${execRes.exitCode}`,
           durationMs,
           findingsCount: findings.length,
         },

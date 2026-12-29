@@ -1,0 +1,46 @@
+name: BerryCheck ship gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write  # for SARIF upload to code-scanning
+
+jobs:
+  berrycheck:
+    name: BerryCheck ship gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: '>=20'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build distribution (esbuild)
+        run: npm run build
+
+      - name: Run BerryCheck ship gate (SARIF output; blocking on >=high findings — dogfood rung 0, see VISION.md §11)
+        id: berrycheck
+        run: |
+          node dist/cli.js . --oss-only --fail-on high --format sarif > /tmp/berrycheck.sarif
+          echo "sarif_path=/tmp/berrycheck.sarif" >> $GITHUB_OUTPUT
+
+      - name: Upload SARIF to GitHub code-scanning
+        uses: github/codeql-action/upload-sarif@429e1977040da7a23b6822b13c129cd1ba93dbb2 # v3.26.2 (pin refreshed: previous SHA no longer resolvable upstream)
+        with:
+          sarif_file: /tmp/berrycheck.sarif

@@ -13,6 +13,20 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   warning: 1,
 };
 
+/**
+ * Canonical class for cross-tool dedup: different adapters name the same
+ * defect differently (berry:sql-injection / ai-shipcheck raw-sql-interpolation
+ * / opengrep berry-taint-js-sql-concat). Map known synonyms to one key so a
+ * single line of code is counted once, with all tools in detectedBy.
+ */
+export function normalizedFindingClass(f: Pick<Finding, 'findingClass' | 'ruleId' | 'title'>): string {
+  const hay = `${f.findingClass ?? ''} ${f.ruleId ?? ''} ${f.title ?? ''}`.toLowerCase();
+  if (/\bsql\b|sql-|sql_|raw-sql|-sql-/.test(hay) && /(inject|raw|taint|concat|interpol)/.test(hay)) return 'sql-injection';
+  if (hay.includes('command-exec') || hay.includes('command-injection')) return 'command-injection';
+  if (hay.includes('ssrf') || hay.includes('server-side-request')) return 'ssrf';
+  return (f.findingClass || f.ruleId || 'finding').toLowerCase();
+}
+
 export function deduplicateFindings(rawFindings: Finding[]): {
   findings: Finding[];
   deduplicatedCount: number;
@@ -23,7 +37,7 @@ export function deduplicateFindings(rawFindings: Finding[]): {
   for (const f of rawFindings) {
     const normPath = f.path.replace(/\\/g, '/').replace(/^\.\//, '') || '.';
     const lineBucket = Math.floor(Math.max(1, f.line) / 3);
-    const dedupKey = `${normPath}:${lineBucket}:${f.findingClass}`;
+    const dedupKey = `${normPath}:${lineBucket}:${normalizedFindingClass(f)}`;
 
     const existing = byKey.get(dedupKey);
     if (!existing) {

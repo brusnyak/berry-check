@@ -99,22 +99,25 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
           });
         }
       }
-      continue;
+      // Fall through to fallback regex checks as well — AST catches function-call
+      // patterns (cors(), jwt.sign(..., "literal")) while fallback catches direct
+      // assignments (export const JWT_SECRET = "...", cors = { origin: '*', ... }).
     }
 
     // Fallback for Python / Go / unparsed files
     const lines = content.split(/\r?\n/);
 
-    // Check file-level CORS wildcard + credentials combination
-    const hasWildcardOrigin =
-      /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i.test(
-        content
-      );
-    const hasCredentialsTrue =
-      /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i.test(
-        content
-      );
-    if (hasWildcardOrigin && hasCredentialsTrue) {
+    // Wildcard origin and credentials:true must be paired in the SAME
+    // options object — separate configs in one file (public wildcard CORS
+    // here, allowlisted credentialed CORS there) are not a vulnerability.
+    const wildcardRe =
+      /origin\s*:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*['"]|allow_origins\s*=\s*\[\s*['"]\*['"]\s*\]/i;
+    const credentialsRe =
+      /credentials\s*:\s*true|AllowCredentials\s*:\s*true|allow_credentials\s*=\s*True/i;
+    const hasPairedWildcardCredentials = [...content.matchAll(/\{[^{}]*\}/g)].some(
+      (m) => wildcardRe.test(m[0]) && credentialsRe.test(m[0])
+    );
+    if (hasPairedWildcardCredentials) {
       const lineIdx = lines.findIndex(
         (l) => !isCommentLine(l) && /origin\s*:\s*['"]\*['"]|allow_origins|Allow-Origin/i.test(l)
       );
@@ -144,6 +147,7 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
 
       if (
         /(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*\|\|\s*['"][^'"]{2,}['"]/i.test(l) ||
+        /(?:const|let|var|export)\s+(?:JWT_SECRET|SESSION_SECRET|AUTH_SECRET|TOKEN_SECRET)\s*=\s*['"][^'"]{2,}['"]/i.test(l) ||
         /os\.getenv\(\s*['"](?:JWT_SECRET|SECRET_KEY|SESSION_SECRET)['"]\s*,\s*['"][^'"]{2,}['"]\s*\)/i.test(l) ||
         /jwt\.sign\s*\([^,]+,\s*['"][A-Za-z0-9_!@#$%^&*-]{4,}['"]/i.test(l)
       ) {
@@ -167,7 +171,7 @@ export function analyzeAuthSurface(graph: CapabilityGraph): {
       }
 
       if (
-        /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|verify\s*=\s*False/i.test(
+        /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]|rejectUnauthorized\s*:\s*false|InsecureSkipVerify\s*:\s*true|\bverify\s*=\s*False/i.test(
           l
         )
       ) {

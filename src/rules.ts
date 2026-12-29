@@ -202,6 +202,16 @@ export const NATIVE_RULES: RuleDoc[] = [
     exampleGood: 'create table user_memories (id uuid primary key, user_id uuid, content text);\nalter table user_memories enable row level security;',
   },
   {
+    id: 'berry:sql-injection',
+    category: 'Database & Data Safety',
+    defaultSeverity: 'critical',
+    title: 'SQL injection via interpolated template-literal query',
+    why: 'Interpolating request input directly into a SQL string lets an attacker alter the query structure and read or modify data they should not access.',
+    fix: 'Use parameterized queries ($1 / ? placeholders with a separate values array) instead of interpolating request input into SQL strings.',
+    exampleBad: 'db.query(`SELECT * FROM users WHERE id = ${req.params.id}`)',
+    exampleGood: "db.query('SELECT * FROM users WHERE id = $1', [req.params.id])",
+  },
+  {
     id: 'berry:auth-weak-jwt-secret',
     category: 'Auth & Access Control',
     defaultSeverity: 'critical',

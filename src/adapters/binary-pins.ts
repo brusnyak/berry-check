@@ -17,6 +17,7 @@ const GITLEAKS = 'https://github.com/gitleaks/gitleaks/releases/download/v8.30.1
 const RUFF = 'https://github.com/astral-sh/ruff/releases/download/0.17.7';
 const TRIVY = 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0';
 const OPENGREP = 'https://github.com/opengrep/opengrep/releases/download/v2.2.0';
+const OSV = 'https://github.com/google/osv-scanner/releases/download/v2.8.1';
 
 export const BINARY_PINS: Record<string, BinaryPin> = {
   gitleaks: {
@@ -72,6 +73,21 @@ export const BINARY_PINS: Record<string, BinaryPin> = {
       { os: 'linux', arch: 'arm64', url: `${OPENGREP}/opengrep_linux_aarch64`, sha256: '135a399a546e555f386dec49fd66ccd4a569245d0e304b0109974c98d97470ca' },
       { os: 'linux', arch: 'x64', url: `${OPENGREP}/opengrep_linux_x86`, sha256: 'c5c4eaa125fb86348107e90faedee4fb8dfcd69b02eede3d035a7dd798e73a74' },
       { os: 'win32', arch: 'x64', url: `${OPENGREP}/opengrep_windows_x86.zip`, sha256: '2e48572b683226f2ee4aa76dfc00e58118499e133a595c8bd2dd86c7aeac940c' },
+    ],
+  },
+  'osv-scanner': {
+    id: 'osv-scanner',
+    name: 'OSV-Scanner',
+    version: '2.8.1',
+    // Raw executables (no archive) on macOS/Linux; .exe on Windows.
+    binaryName: 'osv-scanner',
+    platforms: [
+      { os: 'darwin', arch: 'arm64', url: `${OSV}/osv-scanner_darwin_arm64`, sha256: '93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5' },
+      { os: 'darwin', arch: 'x64', url: `${OSV}/osv-scanner_darwin_amd64`, sha256: 'a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45' },
+      { os: 'linux', arch: 'arm64', url: `${OSV}/osv-scanner_linux_arm64`, sha256: '883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc' },
+      { os: 'linux', arch: 'x64', url: `${OSV}/osv-scanner_linux_amd64`, sha256: '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f' },
+      { os: 'win32', arch: 'arm64', url: `${OSV}/osv-scanner_windows_arm64.exe`, sha256: 'b69ad6146847a06e01047dd1f67512745fd725289b67394235608943f6a087d9' },
+      { os: 'win32', arch: 'x64', url: `${OSV}/osv-scanner_windows_amd64.exe`, sha256: 'aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af' },
     ],
   },
 };

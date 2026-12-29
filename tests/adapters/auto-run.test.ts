@@ -200,12 +200,12 @@ describe('--allow-npx CLI defaults', () => {
   });
 });
 
-describe('ADAPTER_CATALOG fetch & install metadata for all 30 integrated external adapters', () => {
+describe('ADAPTER_CATALOG fetch & install metadata for all integrated external adapters', () => {
   const integrated = ADAPTER_CATALOG.filter((e) => e.implemented);
 
-  it('has 30 integrated external adapters matching ADAPTER_REGISTRY (31 including osv-native)', () => {
-    expect(integrated).toHaveLength(30);
-    expect(ADAPTER_REGISTRY).toHaveLength(31);
+  it('has integrated external adapters matching ADAPTER_REGISTRY (including osv-native)', () => {
+    expect(integrated.length).toBeGreaterThanOrEqual(30);
+    expect(ADAPTER_REGISTRY.length).toBe(integrated.length + 1); // +1 for osv-native builtin
     for (const entry of integrated) {
       expect(entry.installCommand, `${entry.id} has installCommand`).toBeTruthy();
     }
@@ -476,6 +476,38 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
         return { exitCode: 0, stdout: '[]', stderr: '', timedOut: false, durationMs: 10 };
       }
 
+      if (joined.includes('eslint')) {
+        return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('cspell')) {
+        return { exitCode: 0, stdout: JSON.stringify({ files: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('markdownlint-cli2')) {
+        return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('knip')) {
+        return { exitCode: 0, stdout: JSON.stringify({ dependencies: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('mypy')) {
+        return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('deptry')) {
+        return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('staticcheck')) {
+        return { exitCode: 0, stdout: JSON.stringify([]), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
+      if (joined.includes('syft')) {
+        return { exitCode: 0, stdout: JSON.stringify({ components: [] }), stderr: '', timedOut: false, durationMs: 10 };
+      }
+
       return { exitCode: 0, stdout: '', stderr: '', timedOut: false, durationMs: 10 };
     });
 
@@ -516,6 +548,7 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
         '.secretlintrc.json',
         'promptfooconfig.yaml',
         'Dockerfile',
+        'README.md',
         'biome.json',
         'k8s/deploy.yaml',
         'scripts/check.sh',
@@ -523,6 +556,8 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
       ],
       targetFiles: ['src/cli.ts', 'app.py', 'main.go', 'main.c'],
     });
+    fs.mkdirSync(path.join(tmpRepo, 'k8s'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'k8s', 'deploy.yaml'), 'apiVersion: apps/v1\nkind: Deployment\n', 'utf8');
 
     const result = await runExternalAdapters(
       graph,
@@ -530,7 +565,7 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
       makeOptions({ targetDir: tmpRepo, exec: true })
     );
 
-    expect(result.statuses).toHaveLength(31);
+    expect(result.statuses).toHaveLength(ADAPTER_REGISTRY.length);
     for (const s of result.statuses) {
       expect(s.applicable, `${s.id} should be applicable`).toBe(true);
       expect(s.ran, `${s.id} should have run (skippedReason=${s.skippedReason})`).toBe(true);
@@ -559,12 +594,12 @@ describe('auto-run coverage across all 31 integrated adapters', () => {
 
     expect(gitleaks?.ran).toBe(false);
     expect(gitleaks?.available).toBe(false);
-    expect(gitleaks?.skippedReason).toContain('Auto-fetch via "go run github.com/gitleaks/gitleaks/v8@latest" failed');
+    expect(gitleaks?.skippedReason).toContain('Auto-fetch via "go run github.com/gitleaks/gitleaks/v8@v8.30.1" failed');
     expect(gitleaks?.skippedReason).toContain('brew install gitleaks');
 
     expect(tsc?.ran).toBe(false);
     expect(tsc?.available).toBe(false);
-    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript tsc" failed');
+    expect(tsc?.skippedReason).toContain('Auto-fetch via "npx --yes -p typescript@5.5.3 tsc" failed');
   });
 
   it('keeps pytest and promptfoo gated behind --exec even when allowNpx is true', async () => {
